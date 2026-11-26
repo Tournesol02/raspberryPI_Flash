@@ -27,7 +27,7 @@ from interfaces.msg import AutonomousCommand
 
 
 class GameManagerNode(Node):
-    MAX_STEPS = 20
+    MAX_STEPS = 3
 
     def __init__(self):
         super().__init__('game_manager_node')
@@ -124,6 +124,8 @@ class GameManagerNode(Node):
                 f'Playing move {self.playback_index}/{len(self.sequence)}: {move}'
             )
 
+    # recv acknowledgement from autonomous node
+
     def recv_autonomous_ack(self, message):
         self.autonomous_ack = message.movement_done
         self.get_logger().info('Ack received from autonomous')
@@ -138,7 +140,7 @@ class GameManagerNode(Node):
 
         player_input = list(message.data)
         correct = player_input == self.sequence
-        self.result_publisher.publish(Bool(data=correct))
+        self.publish_step_correctness(correct)
 
         if not correct:
             self.get_logger().warn(
@@ -151,7 +153,7 @@ class GameManagerNode(Node):
 
         if len(self.sequence) >= self.MAX_STEPS:
             self.game_running = False
-            self.get_logger().info('Game finished: 20 rounds completed!')
+            self.get_logger().info('Game finished: 3 rounds completed!')
             return
 
         self.add_move()  # only after right answer.
@@ -160,25 +162,7 @@ class GameManagerNode(Node):
 
     def publish_step_correctness(self, correct):
 
-        
-        pass
-
-    # the callback function for Game launch subscription, store in game_active, communicate with AI node
-    # create self.start : bool
-    
-    def check_start(self, message):
-
-        
-
-        pass
-
-
-    # callback that store in Node attribute the AI detected movement and, later, in another function, compare to expected movement.
-    # create self.ai_move_detected : direction
-
-    def get_performed_move(self, message):        
-
-        pass
+        self.result_publisher.publish(Bool(data=correct))
 
     # should be call when game launch topic sent from Movement detect Node is set to true
     # generate the sequence to perform
@@ -208,14 +192,6 @@ class GameManagerNode(Node):
     def get_step(self):
 
         return random.randint(1, 4)
-
-
-    # called when autonomous node sent his acknowledgement, then check if move_done is true 
-
-
-    def check_car_mouvement_performed(self, message):
-
-        pass
     
 
 

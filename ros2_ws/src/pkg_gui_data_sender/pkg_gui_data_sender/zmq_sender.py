@@ -39,7 +39,7 @@ class ZmqSenderNode(Node):
             "state": 0,
             "left_arm_state": 0,
             "right_arm_state": 0,
-            "game_state": -1
+            "game_state": 0
         }
 
         # 3. ROS 2 Subscriptions and Publishers
@@ -99,7 +99,7 @@ class ZmqSenderNode(Node):
 
             with self.lock:
                 # Thread safety
-                if self.move_in_play and (time.monotonic_ns - self.time_since_move_start >= MOVE_TIME_NS):
+                if self.move_in_play and (time.monotonic_ns() - self.time_since_move_start >= MOVE_TIME_NS):
                     self.move_in_play = False
                     must_send_ack = True
                     movetype_performed = self.move_type

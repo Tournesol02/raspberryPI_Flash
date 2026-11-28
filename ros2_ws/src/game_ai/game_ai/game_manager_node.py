@@ -27,7 +27,7 @@ from interfaces.msg import AutonomousCommand
 
 
 class GameManagerNode(Node):
-    MAX_STEPS = 3
+    MAX_STEPS = 4
 
     def __init__(self):
         super().__init__('game_manager_node')

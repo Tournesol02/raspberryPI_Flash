@@ -125,7 +125,6 @@ private:
   void moveSimon(){
     auto motorsOrder = interfaces::msg::MotorsOrder();
     auto ack_msg = interfaces::msg::AutonomousCommand();
-        
     if (sequenceStarted && !sequenceFinished){
 	double elapsed = elapsed_before_stop + (this->now() - time_start).seconds();
 	if (mustSafetyStop){
@@ -148,7 +147,10 @@ private:
 	    default:
 	      arreter();
 	    }
-       	  }else if(elapsed < 2.0){
+	}else if(elapsed >= 1.0 && elapsed <1.5){
+		RCLCPP_INFO(this->get_logger(),"Entered stop phase");
+		arreter();
+	}else if(elapsed >= 1.5 && elapsed <2.5){
 	  // 4-8 seconds: Moving in the inverse of wanted direction
 	  switch(moveType) {
 	  case FORWARD:

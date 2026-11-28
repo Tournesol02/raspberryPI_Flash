@@ -35,3 +35,6 @@ ros2 topic echo /movement_ack
 """" ... """
 #Send move to perform to autonomous node
 """"ros2 topic pub --once /autonomous_command  interfaces/msg/AutonomousCommand "{movetype: 1, movement_done: false}" 
+
+Pour lancer:
+ros2 launch geicar_start geicar.launch.py

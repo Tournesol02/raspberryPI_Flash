@@ -83,8 +83,7 @@ class GameManagerNode(Node):
     def start_game(self, request, response):
         self.sequence = []
         self.game_running = True
-        self.add_move()  # First round generate one move
-
+        self.run_game()
         response.success = True
         response.message = 'Game started. First sequence published.'
         return response
@@ -173,8 +172,40 @@ class GameManagerNode(Node):
     # reapeat all of the above until the last sequence is done 
 
     def run_game(self):
+        # Start a round and advance playback after each autonomous ack.
+        self.sequence = [self.get_step()]
+        self.autonomous_ack = False
 
-        pass
+        sequence_message = Int32MultiArray()
+        sequence_message.data = self.sequence.copy()
+        self.sequence_publisher.publish(sequence_message)
+        self.get_logger().info(
+            f'Round {len(self.sequence)} - sequence: {self.sequence}'
+        )
+
+        # Keep the ROS executor free to receive acknowledgements and player input.
+        if hasattr(self, '_playback_timer') and self._playback_timer is not None:
+            self._playback_timer.cancel()
+
+        self._playback_timer = self.create_timer(0.05, self.advance_playback)
+        self.begin_playback()
+
+    def advance_playback(self):
+        # Advance to the next move when the autonomous node acknowledges one.
+        if not self.playing_sequence or not self.autonomous_ack:
+            return
+
+        if self.playback_index < len(self.sequence):
+            # publish_next_move consumes the ack and increments playback_index.
+            self.publish_next_move()
+            return
+
+        # The last published move has now been acknowledged.
+        self.autonomous_ack = False
+        self.playing_sequence = False
+        self.waiting_for_input = True
+        self.ready_publisher.publish(Bool(data=True))
+        self.get_logger().info('Sequence playback complete. Ready for player input.')
     
 
     # publish on the movement_to_perform topic the move to perform, would be received by Auto and Screen Node

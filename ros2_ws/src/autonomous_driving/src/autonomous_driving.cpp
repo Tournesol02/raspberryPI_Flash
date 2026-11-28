@@ -122,88 +122,6 @@ private:
   // PERIODIC COMMAND UPDATE
   // ==========================================
 
-  /*
-  void updateCmd()
-  {
-    auto motorsOrder = interfaces::msg::MotorsOrder();
-
-    if (sequenceStarted && !sequenceFinished)
-      {
-	double elapsed = elapsed_before_stop + (this->now() - time_start).seconds();
-
-	if (mustSafetyStop){
-	  arreter();
-	}
-	else if (elapsed < 4.0)
-	  {
-	    // 0-3 seconds: first half of move
-	    switch(moveType) {
-	    case FORWARD:
-	      avancer(0.5);
-	      break;
-	    case BACKWARD:
-	      reculer(0.5);
-	      break;
-	    case LEFT:
-	      gauche(0.5, false);
-	      break;
-	    case RIGHT:
-	      droite(0.5, false);
-	      break;
-	    default:
-	      arreter();
-	    }
-	  }
-	else if (elapsed < 8.0)
-	  {
-	    // 4-8 seconds: turn right while moving
-	    switch(moveType) {
-	    case FORWARD:
-	      reculer(0.5);
-	      break;
-	    case BACKWARD:
-	      avancer(0.5);
-	      break;
-	    case LEFT:
-	      gauche(0.5, true);
-	      break;
-	    case RIGHT:
-	      droite(0.5, true);
-	      break;
-	    default:
-	      arreter();
-	    }
-	  }
-	else
-	  {
-	    // After 8 seconds: stop
-	    arreter();
-
-	    sequenceStarted = false;
-	    sequenceFinished = true;
-
-	    RCLCPP_INFO(
-			this->get_logger(),
-			"Sequence FINISHED");
-	  }
-      }
-    else
-      {
-	// Stay stopped while waiting for a new command
-	arreter();
-      }
-
-    // Fill motor message
-    motorsOrder.left_rear_pwm = leftRearPwmCmd;
-    motorsOrder.right_rear_pwm = rightRearPwmCmd;
-    motorsOrder.steering_angle = steeringAngle;
-
-    // Publish motor command
-    publisher_can_->publish(motorsOrder);
-  }
-  */
-
-
   void moveSimon(){
     auto motorsOrder = interfaces::msg::MotorsOrder();
     auto ack_msg = interfaces::msg::AutonomousCommand();
@@ -212,7 +130,7 @@ private:
 	double elapsed = elapsed_before_stop + (this->now() - time_start).seconds();
 	if (mustSafetyStop){
 	  arreter();
-	}else if (elapsed < 4.0){
+	}else if (elapsed < 1.0){
 	    // 0-3 seconds: Moving in wanted direction
 	    switch(moveType) {
 	    case FORWARD:
@@ -230,7 +148,7 @@ private:
 	    default:
 	      arreter();
 	    }
-	  }else if(elapsed < 8.0){
+       	  }else if(elapsed < 2.0){
 	  // 4-8 seconds: Moving in the inverse of wanted direction
 	  switch(moveType) {
 	  case FORWARD:
@@ -287,12 +205,12 @@ private:
   
   void gauche(float throttle, bool reverse){
     manualPropulsionCmd(throttle, reverse,leftRearPwmCmd, rightRearPwmCmd);
-    steeringAngle = -50;
+    steeringAngle = -125;
   }
 
   void droite(float throttle, bool reverse){
     manualPropulsionCmd(throttle, reverse,leftRearPwmCmd, rightRearPwmCmd);
-steeringAngle = 50;
+steeringAngle = 125;
   }
 
   void arreter()

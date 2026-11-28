@@ -22,7 +22,7 @@ import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Bool, Int32MultiArray, Int32
 from std_srvs.srv import Trigger
-from interfaces.msg import AutonomousCommand
+from interfaces.msg import AutonomousCommand, DetectedMotion
 
 STATE_GAME_OFF = 0
 STATE_SEQUENCE_PLAYING = 1

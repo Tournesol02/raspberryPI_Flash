@@ -34,7 +34,11 @@ class GameManagerNode(Node):
 
         self.sequence = []
         self.game_running = False
-        self.autonomous_ack  = False
+        self.autonomous_ack = False
+        self.waiting_for_input = False
+        self.playing_sequence = False
+        self.playback_index = 0
+        self._playback_timer = None
 
         # Publish current sequence: [1], [1, 4], [1, 4, 2], ...
         self.sequence_publisher = self.create_publisher(
@@ -83,14 +87,14 @@ class GameManagerNode(Node):
     def start_game(self, request, response):
         self.sequence = []
         self.game_running = True
+        self.waiting_for_input = False
         self.run_game()
         response.success = True
         response.message = 'Game started. First sequence published.'
         return response
 
     def add_move(self):
-        """Add one movement to the list."""
-        
+        """Append a random movement and play the complete sequence."""
         self.sequence.append(self.get_step())
 
         message = Int32MultiArray()
@@ -112,31 +116,36 @@ class GameManagerNode(Node):
         self.publish_next_move()
 
     def publish_next_move(self):
-        ## Sending the initial sequence is working, 
-        ## it does not advance to next movement, due to not yet implemented feedback logic in 
-        if self.autonomous_ack or self.playback_index == 0:
-            move = self.sequence[self.playback_index]
-            self.publish_move_to_perform(move)
-            self.autonomous_ack = False
-            self.playback_index += 1
-            self.get_logger().info(
-                f'Playing move {self.playback_index}/{len(self.sequence)}: {move}'
-            )
+        if self.playback_index >= len(self.sequence):
+            return
+
+        move = self.sequence[self.playback_index]
+        self.publish_move_to_perform(move)
+        self.autonomous_ack = False
+        self.playback_index += 1
+        self.get_logger().info(
+            f'Playing move {self.playback_index}/{len(self.sequence)}: {move}'
+        )
 
     # recv acknowledgement from autonomous node
 
     def recv_autonomous_ack(self, message):
-        self.autonomous_ack = message.movement_done
-        self.get_logger().info('Ack received from autonomous')
+        if self.playing_sequence and message.movement_done:
+            self.autonomous_ack = True
+            self.get_logger().info('Ack received from autonomous')
 
 
 
     def verify_player_sequence(self, message):
-        """Generate next movement after review"""
+        """Check the player's answer after the full sequence was played."""
         if not self.game_running:
             self.get_logger().warn('No active game. Call /game/start first.')
             return
+        if not self.waiting_for_input:
+            self.get_logger().warn('Sequence is not ready for player input yet.')
+            return
 
+        self.waiting_for_input = False
         player_input = list(message.data)
         correct = player_input == self.sequence
         self.publish_step_correctness(correct)
@@ -144,9 +153,10 @@ class GameManagerNode(Node):
         if not correct:
             self.get_logger().warn(
                 f'Incorrect sequence: {player_input}. '
-                f'Expected {len(self.sequence)} moves. Try again.'
+                f'Expected {len(self.sequence)} moves. Replaying the sequence.'
             )
-            return  # For now - after will restart the game.
+            self.begin_playback()
+            return
 
         self.get_logger().info('Correct sequence!')
 
@@ -172,23 +182,11 @@ class GameManagerNode(Node):
     # reapeat all of the above until the last sequence is done 
 
     def run_game(self):
-        # Start a round and advance playback after each autonomous ack.
-        self.sequence = [self.get_step()]
-        self.autonomous_ack = False
-
-        sequence_message = Int32MultiArray()
-        sequence_message.data = self.sequence.copy()
-        self.sequence_publisher.publish(sequence_message)
-        self.get_logger().info(
-            f'Round {len(self.sequence)} - sequence: {self.sequence}'
-        )
-
-        # Keep the ROS executor free to receive acknowledgements and player input.
+        """Start the first round and service acknowledgements asynchronously."""
+        self.add_move()
         if hasattr(self, '_playback_timer') and self._playback_timer is not None:
             self._playback_timer.cancel()
-
         self._playback_timer = self.create_timer(0.05, self.advance_playback)
-        self.begin_playback()
 
     def advance_playback(self):
         # Advance to the next move when the autonomous node acknowledges one.

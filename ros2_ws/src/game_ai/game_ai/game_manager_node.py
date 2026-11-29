@@ -156,10 +156,7 @@ class GameManagerNode(Node):
             self.get_logger().info('Ack received from autonomous')
 
     def get_ai_prediction(self, message):
-        self.get_logger().info(
-            f'Received AI prediction: posture={message.posture}, '
-            f'dynamic_event={message.dynamic_event}'
-        )
+        
         if message.dynamic_event == 'SALUT_MAIN_DROITE' and not self.game_running:
             self.get_logger().info('Start gesture detected. Starting the game.')
             self.start_game()

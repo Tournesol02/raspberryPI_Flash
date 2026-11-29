@@ -170,10 +170,15 @@ class GameManagerNode(Node):
             self.get_logger().info('Start gesture detected. Starting the game.')
             self.start_game()
 
-        elif self.game.running and self.waiting_for_input:
+        elif self.game_running and self.waiting_for_input:
 
-            self.compare_expected_step_to_performed(message.dynamic_event)
-            self.compare_expected_step_to_performed(message.walk)
+            if self.index_of_expected < len(self.sequence):
+
+                self.compare_expected_step_to_performed(message.dynamic_event)
+                self.compare_expected_step_to_performed(message.walk)
+            else:
+                # verify player sequence
+                pass
 
     def compare_expected_step_to_performed(self, performed):
 
@@ -279,7 +284,7 @@ class GameManagerNode(Node):
 
     def get_step(self):
 
-        return random.randint(1, 7)
+        return random.randint(1, 4)
     
 
 

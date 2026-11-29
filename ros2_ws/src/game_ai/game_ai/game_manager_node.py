@@ -45,6 +45,8 @@ class GameManagerNode(Node):
         self.sequence = []
         self.performed_sequence = []
         self.index_of_expected = 0
+        self.input_start_time = None
+        self.input_elapsed_seconds = 0.0
         self.game_running = False
         self.autonomous_ack = False
         self.waiting_for_input = False
@@ -66,7 +68,7 @@ class GameManagerNode(Node):
         self.player_subscription = self.create_subscription(
             Int32MultiArray,
             '/game/player_input',
-            self.verify_player_sequence,
+            self.service_verify_player_sequence,
             10,
         )
 
@@ -135,6 +137,7 @@ class GameManagerNode(Node):
     def begin_playback(self):
         self.waiting_for_input = False #CHANGE
         self.playing_sequence = True
+        self.performed_sequence = []
         self.playback_index = 0
         self.index_of_expected = 0
         self.ready_publisher.publish(Bool(data=False))
@@ -173,11 +176,15 @@ class GameManagerNode(Node):
             self.compare_expected_step_to_performed(message.dynamic_event)
             self.compare_expected_step_to_performed(message.walk)
 
-    def compare_expected_step_to_performed(self, performed):
+            if len(self.performed_sequence) == len(self.sequence):
+                self.input_start_time = None
+                self.verify_player_sequence()
 
-        if performed in STEP_MAPPING.keys() and STEP_MAPPING[performed] == self.sequence[self.index_of_expected]:
+    def compare_expected_step_to_performed(self, performed):
+        if (self.index_of_expected < len(self.sequence) and performed in STEP_MAPPING and STEP_MAPPING[performed] == self.sequence[self.index_of_expected]):
             self.performed_sequence.append(self.sequence[self.index_of_expected])
             self.index_of_expected += 1
+            self.get_logger().info('Good move, go to the next one')
 
     def check_success(self):
 
@@ -189,7 +196,33 @@ class GameManagerNode(Node):
 
             return False
 
-    def verify_player_sequence(self, message):
+    def verify_player_sequence(self):
+
+        self.waiting_for_input = False
+        correct = self.check_success()
+        if correct:
+            self.publish_game_state(STATE_GAME_SUCCESS)
+        else:
+            self.publish_game_state(STATE_GAME_FAILURE)
+
+        if not correct:
+            self.get_logger().warn(
+                f'Incorrect sequence: {self.performed_sequence}. '
+                f'Expected {len(self.sequence)} moves. Replaying the sequence.'
+            )
+            self.begin_playback()
+            return
+
+        self.get_logger().info('Correct sequence!')
+
+        if len(self.sequence) >= self.MAX_STEPS:
+            self.game_running = False
+            self.get_logger().info('Game finished: 3 rounds completed!')
+            return
+
+        self.add_move()  # only after right answer.
+
+    def service_verify_player_sequence(self, message):
         """Check the player's answer after the full sequence was played."""
         if not self.game_running:
             self.get_logger().warn('No active game. Call /game/start first.')
@@ -245,6 +278,19 @@ class GameManagerNode(Node):
         self._playback_timer = self.create_timer(0.05, self.advance_playback)
 
     def advance_playback(self):
+        if self.waiting_for_input and self.input_start_time is not None:
+            self.input_elapsed_seconds = (
+                self.get_clock().now() - self.input_start_time
+            ).nanoseconds / 1_000_000_000
+            if self.input_elapsed_seconds >= 10.0:
+                self.get_logger().info(
+                    f'Input time elapsed: {self.input_elapsed_seconds:.1f}s. '
+                    'Checking the performed sequence.'
+                )
+                self.input_start_time = None
+                self.verify_player_sequence()
+            return
+
         # Advance to the next move when the autonomous node acknowledges one.
         if not self.playing_sequence or not self.autonomous_ack:
             return
@@ -258,6 +304,8 @@ class GameManagerNode(Node):
         self.autonomous_ack = False
         self.playing_sequence = False
         self.waiting_for_input = True
+        self.input_start_time = self.get_clock().now()
+        self.input_elapsed_seconds = 0.0
         self.ready_publisher.publish(Bool(data=True))
         self.publish_game_state(STATE_INPUT_WAIT)
         self.get_logger().info('Sequence playback complete. Ready for player input.')
@@ -277,7 +325,7 @@ class GameManagerNode(Node):
 
     def get_step(self):
 
-        return random.randint(1, 7)
+        return random.randint(1, 4)
     
 
 

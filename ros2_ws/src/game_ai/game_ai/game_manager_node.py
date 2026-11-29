@@ -150,7 +150,7 @@ class GameManagerNode(Node):
 
     def get_ai_predictions(self,message):
 
-        self.logger.info(f'received AI predictions : {message.posture}')
+        self.get_logger().info(f'received AI predictions : {message.posture}')
 
     def verify_player_sequence(self, message):
         """Check the player's answer after the full sequence was played."""

@@ -66,7 +66,7 @@ class GameManagerNode(Node):
 
         # Starts or restart game.
         self.start_service = self.create_service(
-            Trigger, '/game/start', self.start_game
+            Trigger, '/game/start', self.service_start_game
         )
 
         self.command_publisher = self.create_publisher(
@@ -85,7 +85,7 @@ class GameManagerNode(Node):
         self.ai_data_flow = self.create_subscription(
             DetectedMotion,
             '/vision/detected_motion',
-            self.get_ai_predictions,
+            self.get_ai_prediction,
             10
         )
 
@@ -97,14 +97,21 @@ class GameManagerNode(Node):
 
         self.get_logger().info('Game manager ready. Call /game/start.')
 
-    def start_game(self, request, response):
+    # test starter, the later version waits for start posture
+
+    def service_start_game(self, request, response):
+        """Start or restart the game from the /game/start service."""
+        self.start_game()
+        response.success = True
+        response.message = 'Game started. First sequence published.'
+        return response
+
+    def start_game(self):
+        """Start or restart the game after the start gesture is detected."""
         self.sequence = []
         self.game_running = True
         self.waiting_for_input = False
         self.run_game()
-        response.success = True
-        response.message = 'Game started. First sequence published.'
-        return response
 
     def add_move(self):
         """Append a random movement and play the complete sequence."""
@@ -148,9 +155,14 @@ class GameManagerNode(Node):
             self.autonomous_ack = True
             self.get_logger().info('Ack received from autonomous')
 
-    def get_ai_predictions(self,message):
-
-        self.get_logger().info(f'received AI predictions : {message.posture}')
+    def get_ai_prediction(self, message):
+        self.get_logger().info(
+            f'Received AI prediction: posture={message.posture}, '
+            f'dynamic_event={message.dynamic_event}'
+        )
+        if message.dynamic_event == 'SALUT_MAIN_DROITE' and not self.game_running:
+            self.get_logger().info('Start gesture detected. Starting the game.')
+            self.start_game()
 
     def verify_player_sequence(self, message):
         """Check the player's answer after the full sequence was played."""

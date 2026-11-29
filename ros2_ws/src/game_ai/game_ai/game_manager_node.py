@@ -53,6 +53,9 @@ class GameManagerNode(Node):
         self.playing_sequence = False
         self.playback_index = 0
         self._playback_timer = None
+        self._result_pause_timer = None
+        self._pending_result_correct = False
+        self._pending_result_input = []
 
         # Publish current sequence: [1], [1, 4], [1, 4, 2], ...
         self.sequence_publisher = self.create_publisher(
@@ -200,30 +203,10 @@ class GameManagerNode(Node):
 
         self.waiting_for_input = False
         correct = self.check_success()
-        if correct:
-            self.publish_game_state(STATE_GAME_SUCCESS)
-        else:
-            self.publish_game_state(STATE_GAME_FAILURE)
-
-        if not correct:
-            self.get_logger().warn(
-                f'Incorrect sequence: {self.performed_sequence}. '
-                f'Expected {len(self.sequence)} moves. Replaying the sequence.'
-            )
-            self.begin_playback()
-            return
-
-        self.get_logger().info('Correct sequence!')
-
-        if len(self.sequence) >= self.MAX_STEPS:
-            self.game_running = False
-            self.get_logger().info('Game finished: 3 rounds completed!')
-            return
-
-        self.add_move()  # only after right answer.
+        self.schedule_result_transition(correct, self.performed_sequence.copy())
 
     def service_verify_player_sequence(self, message):
-        """Check the player's answer after the full sequence was played."""
+        """Check the player input topic after the full sequence was played."""
         if not self.game_running:
             self.get_logger().warn('No active game. Call /game/start first.')
             return
@@ -234,14 +217,29 @@ class GameManagerNode(Node):
         self.waiting_for_input = False
         player_input = list(message.data)
         correct = player_input == self.sequence
+        self.schedule_result_transition(correct, player_input)
+
+    def schedule_result_transition(self, correct, player_input):
+        """Publish the result, then wait two seconds before continuing."""
+        self._pending_result_correct = correct
+        self._pending_result_input = player_input
         if correct:
             self.publish_game_state(STATE_GAME_SUCCESS)
         else:
             self.publish_game_state(STATE_GAME_FAILURE)
 
-        if not correct:
+        self._result_pause_timer = self.create_timer(
+            2.0, self.finish_result_pause
+        )
+
+    def finish_result_pause(self):
+        """Continue the game after the result has been shown for two seconds."""
+        self._result_pause_timer.cancel()
+        self._result_pause_timer = None
+
+        if not self._pending_result_correct:
             self.get_logger().warn(
-                f'Incorrect sequence: {player_input}. '
+                f'Incorrect sequence: {self._pending_result_input}. '
                 f'Expected {len(self.sequence)} moves. Replaying the sequence.'
             )
             self.begin_playback()
@@ -249,7 +247,7 @@ class GameManagerNode(Node):
 
         self.get_logger().info('Correct sequence!')
 
-        if len(self.sequence) >= self.MAX_STEPS:
+        if len(self.sequence) > self.MAX_STEPS:
             self.game_running = False
             self.get_logger().info('Game finished: 3 rounds completed!')
             return

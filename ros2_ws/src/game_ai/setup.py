@@ -19,6 +19,7 @@ setup(
     entry_points={
         'console_scripts': [
             'game_manager_node = game_ai.game_manager_node:main',
+            'game_manager_node_5_moves = game_ai.game_manager_node_5_moves:main',
         ],
     },
 )

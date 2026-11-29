@@ -30,6 +30,10 @@ STATE_INPUT_WAIT = 2
 STATE_GAME_SUCCESS = 3
 STATE_GAME_FAILURE = 4
 
+STEP_MAPPING = {"MARCHE_AVANT":1,
+                "MARCHE_ARRIERE":2,
+                "PAS_GAUCHE":3,
+                "PAS_DROIT":4}
 
 
 class GameManagerNode(Node):
@@ -39,6 +43,8 @@ class GameManagerNode(Node):
         super().__init__('game_manager_node')
 
         self.sequence = []
+        self.performed_sequence = []
+        self.index_of_expected = 0
         self.game_running = False
         self.autonomous_ack = False
         self.waiting_for_input = False
@@ -130,6 +136,7 @@ class GameManagerNode(Node):
         self.waiting_for_input = False #CHANGE
         self.playing_sequence = True
         self.playback_index = 0
+        self.index_of_expected = 0
         self.ready_publisher.publish(Bool(data=False))
 
         self.publish_game_state(STATE_SEQUENCE_PLAYING)
@@ -160,6 +167,27 @@ class GameManagerNode(Node):
         if message.dynamic_event == 'SALUT_MAIN_DROITE' and not self.game_running:
             self.get_logger().info('Start gesture detected. Starting the game.')
             self.start_game()
+
+        elif self.game.running and self.waiting_for_input:
+
+            self.compare_expected_step_to_performed(message.dynamic_event)
+            self.compare_expected_step_to_performed(message.walk)
+
+    def compare_expected_step_to_performed(self, performed):
+
+        if performed in STEP_MAPPING.keys() and STEP_MAPPING[performed] == self.sequence[self.index_of_expected]:
+            self.performed_sequence.append(self.sequence[self.index_of_expected])
+            self.index_of_expected += 1
+
+    def check_success(self):
+
+        if len(self.performed_sequence) == len(self.sequence):
+
+            return True
+
+        else:
+
+            return False
 
     def verify_player_sequence(self, message):
         """Check the player's answer after the full sequence was played."""

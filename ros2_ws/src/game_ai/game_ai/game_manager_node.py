@@ -82,6 +82,13 @@ class GameManagerNode(Node):
             10
         )
 
+        self.ai_data_flow = self.create_subscription(
+            DetectedMotion,
+            '/vision/detected_motion'
+            self.get_ai_predictions,
+            10
+        )
+
         self.ready_publisher = self.create_publisher(
             Bool,
             '/game/ready_for_input',
@@ -141,7 +148,9 @@ class GameManagerNode(Node):
             self.autonomous_ack = True
             self.get_logger().info('Ack received from autonomous')
 
+    def get_ai_predictions(self,message):
 
+        self.logger.info(f'received AI predictions : {message.posture}')
 
     def verify_player_sequence(self, message):
         """Check the player's answer after the full sequence was played."""

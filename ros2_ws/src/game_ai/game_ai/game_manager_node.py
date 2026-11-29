@@ -38,6 +38,8 @@ STEP_MAPPING = {"MARCHE_AVANT":1,
 
 class GameManagerNode(Node):
     MAX_STEPS = 4
+    INPUT_BASE_TIME_SECONDS = 5.0
+    INPUT_EXTRA_TIME_PER_STEP_SECONDS = 2.0
 
     def __init__(self):
         super().__init__('game_manager_node')
@@ -47,6 +49,7 @@ class GameManagerNode(Node):
         self.index_of_expected = 0
         self.input_start_time = None
         self.input_elapsed_seconds = 0.0
+        self.input_time_limit_seconds = self.INPUT_BASE_TIME_SECONDS
         self.game_running = False
         self.autonomous_ack = False
         self.waiting_for_input = False
@@ -280,9 +283,10 @@ class GameManagerNode(Node):
             self.input_elapsed_seconds = (
                 self.get_clock().now() - self.input_start_time
             ).nanoseconds / 1_000_000_000
-            if self.input_elapsed_seconds >= 10.0:
+            if self.input_elapsed_seconds >= self.input_time_limit_seconds:
                 self.get_logger().info(
                     f'Input time elapsed: {self.input_elapsed_seconds:.1f}s. '
+                    f'Limit was {self.input_time_limit_seconds:.1f}s. '
                     'Checking the performed sequence.'
                 )
                 self.input_start_time = None
@@ -304,6 +308,10 @@ class GameManagerNode(Node):
         self.waiting_for_input = True
         self.input_start_time = self.get_clock().now()
         self.input_elapsed_seconds = 0.0
+        self.input_time_limit_seconds = (
+            self.INPUT_BASE_TIME_SECONDS
+            + (len(self.sequence) - 1) * self.INPUT_EXTRA_TIME_PER_STEP_SECONDS
+        )
         self.ready_publisher.publish(Bool(data=True))
         self.publish_game_state(STATE_INPUT_WAIT)
         self.get_logger().info('Sequence playback complete. Ready for player input.')

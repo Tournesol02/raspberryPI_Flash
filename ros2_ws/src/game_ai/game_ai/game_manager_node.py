@@ -247,9 +247,9 @@ class GameManagerNode(Node):
 
         self.get_logger().info('Correct sequence!')
 
-        if len(self.sequence) > self.MAX_STEPS:
+        if len(self.sequence) >= self.MAX_STEPS:
             self.game_running = False
-            self.get_logger().info('Game finished: 3 rounds completed!')
+            self.get_logger().info(f'Game finished: {self.MAX_STEPS}' rounds completed!')
             return
 
         self.add_move()  # only after right answer.

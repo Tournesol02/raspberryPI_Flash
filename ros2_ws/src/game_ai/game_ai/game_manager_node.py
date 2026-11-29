@@ -84,7 +84,7 @@ class GameManagerNode(Node):
 
         self.ai_data_flow = self.create_subscription(
             DetectedMotion,
-            '/vision/detected_motion'
+            '/vision/detected_motion',
             self.get_ai_predictions,
             10
         )

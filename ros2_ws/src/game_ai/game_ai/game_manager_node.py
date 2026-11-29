@@ -30,10 +30,15 @@ STATE_INPUT_WAIT = 2
 STATE_GAME_SUCCESS = 3
 STATE_GAME_FAILURE = 4
 
+MAX_STEP_ID = 7
+
 STEP_MAPPING = {"MARCHE_AVANT":1,
                 "MARCHE_ARRIERE":2,
                 "PAS_GAUCHE":3,
-                "PAS_DROIT":4}
+                "PAS_DROIT":4,
+                "BRAS_GAUCHE_LEVE":5,
+                "BRAS_DROIT_LEVE":6,
+                "DEUX_BRAS_LEVES":7}
 
 
 class GameManagerNode(Node):
@@ -181,6 +186,7 @@ class GameManagerNode(Node):
 
             self.compare_expected_step_to_performed(message.dynamic_event)
             self.compare_expected_step_to_performed(message.walk)
+            self.compare_expected_step_to_performed(message.posture)
 
             if len(self.performed_sequence) == len(self.sequence):
                 self.input_start_time = None
@@ -331,7 +337,7 @@ class GameManagerNode(Node):
 
     def get_step(self):
 
-        return random.randint(1, 4)
+        return random.randint(1, MAX_STEP_ID)
     
 
 

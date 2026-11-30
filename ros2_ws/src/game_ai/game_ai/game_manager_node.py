@@ -64,6 +64,7 @@ class GameManagerNode(Node):
         self._result_pause_timer = None
         self._pending_result_correct = False
         self._pending_result_input = []
+        self.game_state = 0
 
         # Publish current sequence: [1], [1, 4], [1, 4, 2], ...
         self.sequence_publisher = self.create_publisher(
@@ -114,6 +115,8 @@ class GameManagerNode(Node):
             10
         )
 
+        self.state_timer = self.create_timer(0.1, self.publish_game_state)
+
         self.get_logger().info('Game manager ready. Call /game/start.')
 
     # test starter, the later version waits for start posture
@@ -153,7 +156,7 @@ class GameManagerNode(Node):
         self.index_of_expected = 0
         self.ready_publisher.publish(Bool(data=False))
 
-        self.publish_game_state(STATE_SEQUENCE_PLAYING)
+        self.set_game_state(STATE_SEQUENCE_PLAYING)
         # Publish Moves in Car command
         self.publish_next_move()
 
@@ -233,9 +236,9 @@ class GameManagerNode(Node):
         self._pending_result_correct = correct
         self._pending_result_input = player_input
         if correct:
-            self.publish_game_state(STATE_GAME_SUCCESS)
+            self.set_game_state(STATE_GAME_SUCCESS)
         else:
-            self.publish_game_state(STATE_GAME_FAILURE)
+            self.set_game_state(STATE_GAME_FAILURE)
 
         self._result_pause_timer = self.create_timer(
             2.0, self.finish_result_pause
@@ -258,6 +261,7 @@ class GameManagerNode(Node):
 
         if len(self.sequence) >= self.MAX_STEPS:
             self.game_running = False
+            self.set_game_state(STATE_GAME_OFF)
             self.get_logger().info(f"Game finished: {self.MAX_STEPS} rounds completed!")
             return
 
@@ -265,9 +269,12 @@ class GameManagerNode(Node):
 
     # publish towards Screen node if step was correctly done or not
 
-    def publish_game_state(self, state):
+    def set_game_state(self, state):
+        self.game_state = state
 
-        self.state_publisher.publish(Int32(data=state))
+    def publish_game_state(self):
+
+        self.state_publisher.publish(Int32(data=self.game_state))
 
     # should be call when game launch topic sent from Movement detect Node is set to true
     # generate the sequence to perform
@@ -319,7 +326,7 @@ class GameManagerNode(Node):
             + (len(self.sequence) - 1) * self.INPUT_EXTRA_TIME_PER_STEP_SECONDS
         )
         self.ready_publisher.publish(Bool(data=True))
-        self.publish_game_state(STATE_INPUT_WAIT)
+        self.set_game_state(STATE_INPUT_WAIT)
         self.get_logger().info('Sequence playback complete. Ready for player input.')
     
 

@@ -136,7 +136,7 @@ private:
 	      avancer(0.5);
 	      break;
 	    case BACKWARD:
-	      reculer(0.5);
+	      reculer(0.48);
 	      break;
 	    case LEFT:
 	      gauche(0.5, false);
@@ -154,7 +154,7 @@ private:
 	  // 4-8 seconds: Moving in the inverse of wanted direction
 	  switch(moveType) {
 	  case FORWARD:
-	    reculer(0.5);
+	    reculer(0.48);
 	    break;
 	  case BACKWARD:
 	    avancer(0.5);

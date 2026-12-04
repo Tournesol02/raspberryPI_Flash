@@ -49,22 +49,34 @@ class GameManagerNode(Node):
     def __init__(self):
         super().__init__('game_manager_node')
 
+        # attrib related to sequence
+
         self.sequence = []
         self.performed_sequence = []
         self.index_of_expected = 0
+        self.playback_index = 0
+
+        # attrib related to timing
+
         self.input_start_time = None
         self.input_elapsed_seconds = 0.0
         self.input_time_limit_seconds = self.INPUT_BASE_TIME_SECONDS
+        self._playback_timer = None
+        self._result_pause_timer = None
+
+        # attrib related to states
+
         self.game_running = False
         self.autonomous_ack = False
         self.waiting_for_input = False
         self.playing_sequence = False
-        self.playback_index = 0
-        self._playback_timer = None
-        self._result_pause_timer = None
+        self.game_state = 0
+
+        # other attrib
+
         self._pending_result_correct = False
         self._pending_result_input = []
-        self.game_state = 0
+        
 
         # Publish current sequence: [1], [1, 4], [1, 4, 2], ...
         self.sequence_publisher = self.create_publisher(
@@ -119,24 +131,28 @@ class GameManagerNode(Node):
 
         self.get_logger().info('Game manager ready. Call /game/start.')
 
-    # test starter, the later version waits for start posture
+    # Start or restart the game from the /game/start service.
 
     def service_start_game(self, request, response):
-        """Start or restart the game from the /game/start service."""
+        
         self.start_game()
         response.success = True
         response.message = 'Game started. First sequence published.'
         return response
 
+    # Start or restart the game after the start gesture is detected.
+
     def start_game(self):
-        """Start or restart the game after the start gesture is detected."""
+        
         self.sequence = []
         self.game_running = True
         self.waiting_for_input = False
         self.run_game()
 
+    # Append a random movement and play the complete sequence.
+
     def add_move(self):
-        """Append a random movement and play the complete sequence."""
+        
         self.sequence.append(self.get_step())
 
         message = Int32MultiArray()
@@ -148,6 +164,8 @@ class GameManagerNode(Node):
         )
         self.begin_playback()
 
+    # start to pkay a new sequence
+
     def begin_playback(self):
         self.waiting_for_input = False #CHANGE
         self.playing_sequence = True
@@ -157,8 +175,12 @@ class GameManagerNode(Node):
         self.ready_publisher.publish(Bool(data=False))
 
         self.set_game_state(STATE_SEQUENCE_PLAYING)
+
         # Publish Moves in Car command
+
         self.publish_next_move()
+
+    # publish a move and goto the next one
 
     def publish_next_move(self):
         if self.playback_index >= len(self.sequence):
@@ -179,6 +201,8 @@ class GameManagerNode(Node):
             self.autonomous_ack = True
             self.get_logger().info('Ack received from autonomous')
 
+    # receive ai prediction from jetson and act in function of which one we got
+
     def get_ai_prediction(self, message):
         
         if message.dynamic_event == 'SALUT_MAIN_DROITE' and not self.game_running:
@@ -195,11 +219,16 @@ class GameManagerNode(Node):
                 self.input_start_time = None
                 self.verify_player_sequence()
 
+    # compare the expected step to the performed, if same, goto for the next comparison, 
+    # we'll do the same for the next step for the next call, nothing else
+
     def compare_expected_step_to_performed(self, performed):
         if (self.index_of_expected < len(self.sequence) and performed in STEP_MAPPING and STEP_MAPPING[performed] == self.sequence[self.index_of_expected]):
             self.performed_sequence.append(self.sequence[self.index_of_expected])
             self.index_of_expected += 1
             self.get_logger().info('Good move, go to the next one')
+
+    # check if player succeed to perform the whole step
 
     def check_success(self):
 
@@ -211,14 +240,19 @@ class GameManagerNode(Node):
 
             return False
 
+    # called when deadline was reached or when player did enough steps.
+
     def verify_player_sequence(self):
 
         self.waiting_for_input = False
         correct = self.check_success()
         self.schedule_result_transition(correct, self.performed_sequence.copy())
 
+    # Check the player input topic after the full sequence was played.
+    # should be used only for test
+
     def service_verify_player_sequence(self, message):
-        """Check the player input topic after the full sequence was played."""
+        
         if not self.game_running:
             self.get_logger().warn('No active game. Call /game/start first.')
             return
@@ -231,8 +265,10 @@ class GameManagerNode(Node):
         correct = player_input == self.sequence
         self.schedule_result_transition(correct, player_input)
 
+    # Publish the result, then wait two seconds before continuing.
+
     def schedule_result_transition(self, correct, player_input):
-        """Publish the result, then wait two seconds before continuing."""
+        
         self._pending_result_correct = correct
         self._pending_result_input = player_input
         if correct:
@@ -244,8 +280,10 @@ class GameManagerNode(Node):
             2.0, self.finish_result_pause
         )
 
+    # Continue the game after the result has been shown for two seconds.
+
     def finish_result_pause(self):
-        """Continue the game after the result has been shown for two seconds."""
+        
         self._result_pause_timer.cancel()
         self._result_pause_timer = None
 
@@ -272,24 +310,26 @@ class GameManagerNode(Node):
     def set_game_state(self, state):
         self.game_state = state
 
+    # publish game state towards Screen node
+
     def publish_game_state(self):
 
         self.state_publisher.publish(Int32(data=self.game_state))
 
-    # should be call when game launch topic sent from Movement detect Node is set to true
-    # generate the sequence to perform
-    # send one by one to autonomous node and screen node
-    # wait for acknowledgment
-    # once all the step is performed by the car and displayed by the screen, publishes the detected movement from AI
-    # compare expected step with detected one and publish one the screen whether the player has correctly performed the step or not
-    # reapeat all of the above until the last sequence is done 
+    # Start the first round and service acknowledgements asynchronously.
 
     def run_game(self):
-        """Start the first round and service acknowledgements asynchronously."""
+        
         self.add_move()
         if hasattr(self, '_playback_timer') and self._playback_timer is not None:
             self._playback_timer.cancel()
         self._playback_timer = self.create_timer(0.05, self.advance_playback)
+
+    # called every 50ms. Execute tasks that manager has to do according to the state in which he is. 
+    # These tasks are Either :
+    # check if deadine was reached in waiting for input state then check player sequence when deadline was reached or
+    # goto the next step to show him to the player or
+    # get ready for reading player moves
 
     def advance_playback(self):
         if self.waiting_for_input and self.input_start_time is not None:

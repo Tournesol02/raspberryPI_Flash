@@ -3,7 +3,7 @@
 $path = parse_url($_SERVER["REQUEST_URI"], PHP_URL_PATH);
 
 if ($path === "/settings") {
-    require "timeSetting.php";
+    require "Settings.php";
 } elseif ($path === "/") {
     require "welcome.php";
 } elseif ($path === "/login"){

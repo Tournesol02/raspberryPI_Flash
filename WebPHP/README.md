@@ -4,9 +4,9 @@ sudo apt update
 sudo apt install php php-sqlite3 php-common
 
 
-# Start the PHP server in WSL
+# Start the PHP server
 
-php -S 0.0.0.0:8000 router.php
+php -S 0.0.0.0:8000 pages/router.php
 
 # In PowerShell, run as Administrator: forward Windows port 8000 to WSL
 # Get the current WSL IP with: wsl hostname -I
@@ -31,7 +31,7 @@ Connect the phone and Windows PC to the same Wi-Fi or hotspot.
 Open http://<WINDOWS_WIFI_IP>:8000 on the phone.
 
 Some residential networks block communication between connected devices.
-If that happens, try a private hotspot that both devices can join.
+If that happens, try a private hotspot that both devices can join, 4G can do it.
 
 
 # website

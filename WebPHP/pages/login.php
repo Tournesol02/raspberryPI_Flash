@@ -12,7 +12,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
     // connexion à la db
 
-    $db = new SQLite3(__DIR__ . "/data/users.db");
+    $db = new SQLite3(dirname(__DIR__) . "/data/users.db");
     $statement = $db->prepare(
         "SELECT username FROM users WHERE username = :username AND passwrd = :password"
     );

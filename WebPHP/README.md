@@ -1,7 +1,13 @@
 # install tools
 
+On linux :
 sudo apt update
 sudo apt install php php-sqlite3 php-common
+
+On Windows :
+winget install PHP.PHP.8.6
+Go to the php install directory and edit php.ini-development, 
+uncommenting the lines "extension_dir=./ext" and "extension=sqlite3" and renaming the file to php.ini
 
 
 # Start the PHP server

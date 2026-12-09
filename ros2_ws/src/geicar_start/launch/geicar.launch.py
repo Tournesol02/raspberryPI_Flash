@@ -1,9 +1,15 @@
 from launch import LaunchDescription
-from launch_ros.actions import Node
+from launch_ros.actions import DeclareLaunchArgument, Node
 import os
 from ament_index_python.packages import get_package_share_directory
 
 def generate_launch_description():
+    disable_stop_arg = DeclareLaunchArgument(
+        'disable_stop',
+        default_value = 'False',
+
+    )
+
     ld = LaunchDescription()
 
     joystick_node = Node(
@@ -40,6 +46,13 @@ def generate_launch_description():
     obstacle_stop_node = Node(
         package="obstacle_stop",
         executable="obstacle_stop_node",
+        output="screen",
+        emulate_tty=True
+    )
+
+    obstacle_permissive_node = Node(
+        package="obstacle_stop",
+        executable="obstacle_permissive_node",
         output="screen",
         emulate_tty=True
     )

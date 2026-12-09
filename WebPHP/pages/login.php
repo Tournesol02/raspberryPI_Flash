@@ -1,4 +1,5 @@
 <?php
+session_start();
 $message = "";
 
 // quand l'utilisateur va soumettre son formulaire contenant mot de passe et username, la requête POST est soumise au serveur
@@ -33,6 +34,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     // header charge la page situé à cette route avant le chargement de cette page. Pour effectuer la redirection
     
     if ($user !== false) {
+        $_SESSION['logged_in'] = true;
         header("Location: /user");
         exit;
     } 

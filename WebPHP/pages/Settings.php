@@ -335,7 +335,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 <input type="number" id="time_added_per_round" name="time_added_per_round" min="0" required>
             </div>
             
-            <button type="submit">Appliquer</button>
+            <div class="submit-buttons">
+                <button type="submit">Appliquer</button>
+                <button type="submit">Enregistrer</button>
+            </div>
         </form>
     </main>
     <!-- N'affiche cette zone que si le traitement a produit un message. -->

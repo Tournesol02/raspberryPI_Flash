@@ -21,6 +21,30 @@ $movementLabels = [
     "deux_bras_leves" => "Deux bras levés",
 ];
 
+if ($_SERVER["REQUEST_METHOD"] === "POST" && ($_POST["action"] ?? "") === "delete") {
+    $settingName = $_POST["setting_name"] ?? "";
+    $statement = $db->prepare(
+        "DELETE FROM settings WHERE username = :username AND setting_name = :setting_name"
+    );
+
+    if ($statement !== false) {
+        $statement->bindValue(":username", $username, SQLITE3_TEXT);
+        $statement->bindValue(":setting_name", $settingName, SQLITE3_TEXT);
+        $result = $statement->execute();
+
+        if ($result !== false && $db->changes() > 0) {
+            $message = "Paramétrage supprimé.";
+            $messageType = "success";
+        } else {
+            $message = "Paramétrage introuvable ou impossible à supprimer.";
+            $messageType = "error";
+        }
+    } else {
+        $message = "Impossible de préparer la suppression du paramétrage.";
+        $messageType = "error";
+    }
+}
+
 if ($_SERVER["REQUEST_METHOD"] === "POST" && ($_POST["action"] ?? "") === "apply") {
     $settingName = $_POST["setting_name"] ?? "";
     $statement = $db->prepare(
@@ -191,6 +215,18 @@ if ($listStatement !== false) {
             cursor: pointer;
         }
 
+        .delete-button {
+            display: inline-block;
+            padding: 12px 18px;
+            border: 0;
+            border-radius: 12px;
+            background: #b91c1c;
+            color: #fff;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
         .message {
             margin-bottom: 20px;
             padding: 13px;
@@ -271,6 +307,10 @@ if ($listStatement !== false) {
                                 <form action="/settings/personnal" method="POST">
                                     <input type="hidden" name="setting_name" value="<?= htmlspecialchars($setting["setting_name"], ENT_QUOTES, "UTF-8") ?>">
                                     <button class="apply-button" type="submit" name="action" value="apply">Appliquer ce paramétrage</button>
+                                </form>
+                                <form action="/settings/personnal" method="POST">
+                                    <input type="hidden" name="setting_name" value="<?= htmlspecialchars($setting["setting_name"], ENT_QUOTES, "UTF-8") ?>">
+                                    <button class="delete-button" type="submit" name="action" value="delete">Supprimer ce paramétrage</button>
                                 </form>
                             </div>
                         </details>

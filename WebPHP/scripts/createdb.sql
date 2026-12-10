@@ -19,6 +19,3 @@ CREATE TABLE IF NOT EXISTS settings (
 
 INSERT INTO users (username, passwrd) VALUES ('pi', 'geicar');
 INSERT INTO users (username, passwrd) VALUES ('doctor', 'd');
-INSERT INTO patients (pname) VALUES ('A');
-INSERT INTO game_statistic (patientid,gametime) VALUES (1,"2024-06-22");
-INSERT INTO game_statistic (patientid,gametime) VALUES (1,"2026-07-13");

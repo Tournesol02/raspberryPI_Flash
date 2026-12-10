@@ -1,0 +1,12 @@
+{
+    "total_steps": 6,
+    "first_round_time": 7,
+    "time_added_per_round": 5,
+    "movements": [
+        "pas_gauche",
+        "pas_arriere",
+        "bras_gauche_leve",
+        "bras_droit_leve",
+        "deux_bras_leves"
+    ]
+}

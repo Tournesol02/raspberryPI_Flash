@@ -1,54 +1,118 @@
 <?php
-session_start();
-if(empty($_SESSION['logged_in']))
+
+function getGameSettingsFromPost(): array
 {
+    // Récupère les valeurs du formulaire et les convertit en nombres entiers.
+    $step_number = (int) ($_POST["total_steps"] ?? 0);
+    $first_round_time = (int) ($_POST["first_round_time"] ?? 5);
+    $time_added_per_round = (int) ($_POST["time_added_per_round"] ?? 2);
+    $movements = $_POST["movements"] ?? [];
+
+    $settings = [
+        "total_steps" => $step_number,
+        "first_round_time" => $first_round_time,
+        "time_added_per_round" => $time_added_per_round,
+    ];
+
+    if ($movements !== []) {
+        $settings["movements"] = $movements;
+    }
+
+    return $settings;
+}
+
+session_start();
+if (empty($_SESSION['logged_in'])) {
     header('/login');
     exit;
 }
 
 $message = "";
-
-
-// condition vraie quand l'utilisateur soumet ses paramètres
+$message_type = "";
+$ask_for_name = false;
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    $action = $_POST["action"] ?? "";
 
-    // on récupère les paramètre renseigné par l'utilisateur
-    // On choisit d'abord la valeur reçue ou sa valeur par défaut, puis on convertit le résultat en entier.
-    // Ainsi, si une clé POST manque, ?? fournit le défaut avant que PHP ne tente d'accéder à cette clé.
-    $step_number = (int) ($_POST["total_steps"] ?? 0);
-    $first_round_time = (int) ($_POST["first_round_time"] ?? 5);
-    $time_added_per_round = (int) ($_POST["time_added_per_round"] ?? 2);
+    if ($action === "save") {
+        $settingName = trim($_POST["setting_name"] ?? "");
 
-    $movements = $_POST['movements'] ?? [];
+        if ($settingName === "") {
+            // Au premier clic, demande le nom avant d'enregistrer le paramétrage.
+            $ask_for_name = true;
+        } else {
+            $settings = getGameSettingsFromPost();
+            $movements = $settings["movements"] ?? [];
+            
 
-    $settings = ["total_steps" => $step_number, 
-                "first_round_time" => $first_round_time,
-                "time_added_per_round" => $time_added_per_round,
+
+            $db = new SQLite3(dirname(__DIR__) . "/data/users.db");
+            $statement = $db->prepare(
+                "INSERT INTO settings (
+                    username, setting_name, total_steps, first_round_time, time_added_per_round,
+                    pas_gauche, pas_droite, pas_avant, pas_arriere,
+                    bras_gauche_leve, bras_droit_leve, deux_bras_leves
+                ) VALUES (
+                    :username, :setting_name, :total_steps, :first_round_time, :time_added_per_round,
+                    :pas_gauche, :pas_droite, :pas_avant, :pas_arriere,
+                    :bras_gauche_leve, :bras_droit_leve, :deux_bras_leves
+                )"
+            );
+
+            if ($statement === false) {
+                $message = "Impossible de préparer l'enregistrement du paramétrage.";
+                $message_type = "error";
+                $ask_for_name = true;
+            } else {
+                $statement->bindValue(":username", $_SESSION["username"] ?? "", SQLITE3_TEXT);
+                $statement->bindValue(":setting_name", $settingName, SQLITE3_TEXT);
+                $statement->bindValue(":total_steps", $settings["total_steps"], SQLITE3_INTEGER);
+                $statement->bindValue(":first_round_time", $settings["first_round_time"], SQLITE3_INTEGER);
+                $statement->bindValue(":time_added_per_round", $settings["time_added_per_round"], SQLITE3_INTEGER);
+
+                $movementColumns = [
+                    "pas_gauche",
+                    "pas_droite",
+                    "pas_avant",
+                    "pas_arriere",
+                    "bras_gauche_leve",
+                    "bras_droit_leve",
+                    "deux_bras_leves",
                 ];
 
-    if($movements != []){
+                foreach ($movementColumns as $movement) {
+                    $statement->bindValue(
+                        ":" . $movement,
+                        in_array($movement, $movements, true) ? 1 : 0,
+                        SQLITE3_INTEGER
+                    );
+                }
 
-        $settings["movements"] = $movements;
-    }
-    
-    
-    $json = json_encode($settings, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-        // Construit le chemin vers le fichier depuis le dossier de ce script.
+                $result = $statement->execute();
+                if ($result !== false) {
+                    $message = "Paramétrage enregistré.";
+                    $message_type = "success";
+                } else {
+                    $message = "Enregistrement impossible. Ce nom existe peut-être déjà.";
+                    $message_type = "error";
+                    $ask_for_name = true;
+                }
+            }
+        }
+    } elseif ($action === "apply") {
+        $settings = getGameSettingsFromPost();
+
+        $json = json_encode($settings, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
         $file = dirname(__DIR__) . "/data/effective_game_setting.json";
 
-    // Écrit le fichier en empêchant deux écritures simultanées de se mélanger.
-    if ($json !== false && file_put_contents($file, $json, LOCK_EX) !== false) {
-        // Confirme l'enregistrement seulement si l'écriture a réussi.
-        $message = "Paramètres enregistrés";
-        $message_type = "success";
-     } 
-    else {
-        // Signale un échec de conversion JSON ou d'écriture du fichier.
-        $message = "Impossible d'enregistrer la configuration.";
-        $message_type = "error";
+        if ($json !== false && file_put_contents($file, $json, LOCK_EX) !== false) {
+            $message = "Paramètres appliqués";
+            $message_type = "success";
+        } else {
+            $message = "Impossible d'enregistrer la configuration.";
+            $message_type = "error";
         }
-    
+    }
 }
 ?>
 
@@ -157,8 +221,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             font-weight: 650;
         }
 
-        input[type="number"] {
-            /* Étire les champs numériques sur toute la largeur disponible. */
+        input[type="number"],
+        input[type="text"] {
+            /* Étire les champs texte et numériques sur toute la largeur disponible. */
             width: 100%;
             /* Agrandit l'espace intérieur pour rendre les champs plus confortables. */
             padding: 13px 15px;
@@ -176,7 +241,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
         }
 
-        input[type="number"]:focus {
+        input[type="number"]:focus,
+        input[type="text"]:focus {
             /* Retire le contour de focus par défaut du navigateur. */
             outline: none;
             /* Colore la bordure en violet quand le champ est sélectionné. */
@@ -320,34 +386,46 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         <form action="/settings" method="POST">
             <div class="field">
                 <label for="total_steps">Nombre total de pas dans la séquence</label>
-                <input type="number" id="total_steps" name="total_steps" min="1" required>
+                
+                <input type="number" id="total_steps" name="total_steps" min="1" value="<?= htmlspecialchars($_POST["total_steps"] ?? "", ENT_QUOTES, "UTF-8") ?>" required>
             </div>
 
             <fieldset>
                 <legend>Mouvements autorisés dans la séquence</legend>
 
-                <label for="movement_left"><input type="checkbox" id="movement_left" name="movements[]" value="pas_gauche" checked> Pas à gauche</label>
-                <label for="movement_right"><input type="checkbox" id="movement_right" name="movements[]" value="pas_droite" checked> Pas à droite</label>
-                <label for="movement_forward"><input type="checkbox" id="movement_forward" name="movements[]" value="pas_avant" checked> Pas en avant</label>
-                <label for="movement_backward"><input type="checkbox" id="movement_backward" name="movements[]" value="pas_arriere" checked> Pas en arrière</label>
-                <label for="movement_left_arm"><input type="checkbox" id="movement_left_arm" name="movements[]" value="bras_gauche_leve" checked> Bras gauche levé</label>
-                <label for="movement_right_arm"><input type="checkbox" id="movement_right_arm" name="movements[]" value="bras_droit_leve" checked> Bras droit levé</label>
-                <label for="movement_both_arms"><input type="checkbox" id="movement_both_arms" name="movements[]" value="deux_bras_leves" checked> Deux bras levés</label>
+                <label for="movement_left"><input type="checkbox" id="movement_left" name="movements[]" value="pas_gauche" <?= $_SERVER["REQUEST_METHOD"] !== "POST" || in_array("pas_gauche", $_POST["movements"] ?? [], true) ? "checked" : "" ?>> Pas à gauche</label>
+                <label for="movement_right"><input type="checkbox" id="movement_right" name="movements[]" value="pas_droite" <?= $_SERVER["REQUEST_METHOD"] !== "POST" || in_array("pas_droite", $_POST["movements"] ?? [], true) ? "checked" : "" ?>> Pas à droite</label>
+                <label for="movement_forward"><input type="checkbox" id="movement_forward" name="movements[]" value="pas_avant" <?= $_SERVER["REQUEST_METHOD"] !== "POST" || in_array("pas_avant", $_POST["movements"] ?? [], true) ? "checked" : "" ?>> Pas en avant</label>
+                <label for="movement_backward"><input type="checkbox" id="movement_backward" name="movements[]" value="pas_arriere" <?= $_SERVER["REQUEST_METHOD"] !== "POST" || in_array("pas_arriere", $_POST["movements"] ?? [], true) ? "checked" : "" ?>> Pas en arrière</label>
+                <label for="movement_left_arm"><input type="checkbox" id="movement_left_arm" name="movements[]" value="bras_gauche_leve" <?= $_SERVER["REQUEST_METHOD"] !== "POST" || in_array("bras_gauche_leve", $_POST["movements"] ?? [], true) ? "checked" : "" ?>> Bras gauche levé</label>
+                <label for="movement_right_arm"><input type="checkbox" id="movement_right_arm" name="movements[]" value="bras_droit_leve" <?= $_SERVER["REQUEST_METHOD"] !== "POST" || in_array("bras_droit_leve", $_POST["movements"] ?? [], true) ? "checked" : "" ?>> Bras droit levé</label>
+                <label for="movement_both_arms"><input type="checkbox" id="movement_both_arms" name="movements[]" value="deux_bras_leves" <?= $_SERVER["REQUEST_METHOD"] !== "POST" || in_array("deux_bras_leves", $_POST["movements"] ?? [], true) ? "checked" : "" ?>> Deux bras levés</label>
             </fieldset>
 
             <div class="field">
                 <label for="first_round_time">Temps pour terminer le premier round (secondes)</label>
-                <input type="number" id="first_round_time" name="first_round_time" min="1" required>
+                <input type="number" id="first_round_time" name="first_round_time" min="1" value="<?= htmlspecialchars($_POST["first_round_time"] ?? "", ENT_QUOTES, "UTF-8") ?>" required>
             </div>
 
             <div class="field">
                 <label for="time_added_per_round">Temps ajouté à chaque round (secondes)</label>
-                <input type="number" id="time_added_per_round" name="time_added_per_round" min="0" required>
+                <input type="number" id="time_added_per_round" name="time_added_per_round" min="0" value="<?= htmlspecialchars($_POST["time_added_per_round"] ?? "", ENT_QUOTES, "UTF-8") ?>" required>
             </div>
             
+            <?php if ($ask_for_name): ?>
+                <div class="field">
+                    <label for="setting_name">Nom du paramétrage</label>
+                    <input type="text" id="setting_name" name="setting_name" maxlength="100" value="<?= htmlspecialchars($_POST["setting_name"] ?? "", ENT_QUOTES, "UTF-8") ?>" required>
+                </div>
+            <?php endif; ?>
+
             <div class="submit-buttons">
-                <button type="submit">Appliquer</button>
-                <button type="submit">Enregistrer</button>
+                <?php if ($ask_for_name): ?>
+                    <button type="submit" name="action" value="save">Enregistrer</button>
+                <?php else: ?>
+                    <button type="submit" name="action" value="apply">Appliquer</button>
+                    <button type="submit" name="action" value="save">Enregistrer</button>
+                <?php endif; ?>
             </div>
         </form>
     </main>

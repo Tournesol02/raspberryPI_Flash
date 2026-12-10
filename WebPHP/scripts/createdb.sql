@@ -2,7 +2,9 @@ CREATE TABLE IF NOT EXISTS users(username TEXT, passwrd TEXT, id INTEGER PRIMARY
 CREATE TABLE IF NOT EXISTS patients(pname TEXT, id INTEGER PRIMARY KEY AUTOINCREMENT);
 CREATE TABLE IF NOT EXISTS game_statistic(patientid INTEGER REFERENCES patients(id), gametime DATE);
 CREATE TABLE IF NOT EXISTS settings (
-    name TEXT PRIMARY KEY NOT NULL,
+
+    username TEXT,
+    setting_name TEXT NOT NULL,
     total_steps INTEGER NOT NULL CHECK (total_steps > 0),
     first_round_time INTEGER NOT NULL CHECK (first_round_time > 0),
     time_added_per_round INTEGER NOT NULL CHECK (time_added_per_round >= 0),

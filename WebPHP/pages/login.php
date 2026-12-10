@@ -35,6 +35,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     
     if ($user !== false) {
         $_SESSION['logged_in'] = true;
+        $_SESSION['username'] = $user['username'];
+
         header("Location: /user");
         exit;
     } 

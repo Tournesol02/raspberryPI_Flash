@@ -16,11 +16,12 @@
 """" ... """
 #Send move to perform to autonomous node
 """"ros2 topic pub --once /autonomous_command  interfaces/msg/AutonomousCommand "{movetype: 1, movement_done: false}" """
+import json  # [STATS]
 import random
 
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import Bool, Int32MultiArray, Int32
+from std_msgs.msg import Bool, Int32MultiArray, Int32, String  # [STATS]
 from std_srvs.srv import Trigger
 from interfaces.msg import AutonomousCommand, DetectedMotion
 
@@ -39,7 +40,6 @@ STEP_MAPPING = {"MARCHE_AVANT":1,
                 "BRAS_GAUCHE_LEVE":5,
                 "BRAS_DROIT_LEVE":6,
                 "DEUX_BRAS_LEVES":7}
-
 
 class GameManagerNode(Node):
     MAX_STEPS = 4
@@ -76,6 +76,7 @@ class GameManagerNode(Node):
 
         self._pending_result_correct = False
         self._pending_result_input = []
+        self.attempt_count = 0  # [STATS]
         
 
         # Publish current sequence: [1], [1, 4], [1, 4, 2], ...
@@ -127,9 +128,31 @@ class GameManagerNode(Node):
             10
         )
 
+        # [STATS] Publisher JSON pour memomove_processor
+        self.stats_publisher = self.create_publisher(
+            String,
+            '/game/stats',
+            10
+        )
+
         self.state_timer = self.create_timer(0.1, self.publish_game_state)
 
         self.get_logger().info('Game manager ready. Call /game/start.')
+
+    # [STATS] Helper pour publier un evenement statistique
+    def publish_stat(self, event_type, extra_data=None):
+        payload = {
+            'timestamp_ns': self.get_clock().now().nanoseconds,
+            'event': event_type,
+            'game_state': self.game_state,
+            'current_round': len(self.sequence),
+            'max_rounds': self.MAX_STEPS,
+            'expected_sequence': self.sequence.copy(),
+            'attempt_in_round': self.attempt_count,
+        }
+        if extra_data:
+            payload.update(extra_data)
+        self.stats_publisher.publish(String(data=json.dumps(payload)))
 
     # Start or restart the game from the /game/start service.
 
@@ -147,6 +170,8 @@ class GameManagerNode(Node):
         self.sequence = []
         self.game_running = True
         self.waiting_for_input = False
+        self.attempt_count = 0  # [STATS]
+        self.publish_stat('game_start')  # [STATS]
         self.run_game()
 
     # Append a random movement and play the complete sequence.
@@ -154,11 +179,13 @@ class GameManagerNode(Node):
     def add_move(self):
         
         self.sequence.append(self.get_step())
+        self.attempt_count = 0  # [STATS]
 
         message = Int32MultiArray()
         message.data = self.sequence.copy()
         self.sequence_publisher.publish(message)
 
+        self.publish_stat('round_start')  # [STATS]
         self.get_logger().info(
             f'Round {len(self.sequence)} - sequence: {self.sequence}'
         )
@@ -224,8 +251,15 @@ class GameManagerNode(Node):
 
     def compare_expected_step_to_performed(self, performed):
         if (self.index_of_expected < len(self.sequence) and performed in STEP_MAPPING and STEP_MAPPING[performed] == self.sequence[self.index_of_expected]):
-            self.performed_sequence.append(self.sequence[self.index_of_expected])
+            matched_step_id = self.sequence[self.index_of_expected]  # [STATS]
+            self.performed_sequence.append(matched_step_id)
             self.index_of_expected += 1
+            self.publish_stat('step_matched', {  # [STATS]
+                'step_index': self.index_of_expected - 1,
+                'move_id': matched_step_id,
+                'move_name': performed,
+                'elapsed_seconds': round(self.input_elapsed_seconds, 3),
+            })
             self.get_logger().info('Good move, go to the next one')
 
     # check if player succeed to perform the whole step
@@ -271,10 +305,19 @@ class GameManagerNode(Node):
         
         self._pending_result_correct = correct
         self._pending_result_input = player_input
+        self.attempt_count += 1  # [STATS]
         if correct:
             self.set_game_state(STATE_GAME_SUCCESS)
         else:
             self.set_game_state(STATE_GAME_FAILURE)
+
+        self.publish_stat('attempt_result', {  # [STATS]
+            'correct': correct,
+            'performed_sequence': player_input,
+            'elapsed_seconds': round(self.input_elapsed_seconds, 3),
+            'time_limit_seconds': self.input_time_limit_seconds,
+            'timed_out': (not correct and self.input_elapsed_seconds >= self.input_time_limit_seconds),
+        })
 
         self._result_pause_timer = self.create_timer(
             2.0, self.finish_result_pause
@@ -300,6 +343,7 @@ class GameManagerNode(Node):
         if len(self.sequence) >= self.MAX_STEPS:
             self.game_running = False
             self.set_game_state(STATE_GAME_OFF)
+            self.publish_stat('game_over', {'status': 'completed'})  # [STATS]
             self.get_logger().info(f"Game finished: {self.MAX_STEPS} rounds completed!")
             return
 
@@ -367,6 +411,9 @@ class GameManagerNode(Node):
         )
         self.ready_publisher.publish(Bool(data=True))
         self.set_game_state(STATE_INPUT_WAIT)
+        self.publish_stat('input_ready', {  # [STATS]
+            'time_limit_seconds': self.input_time_limit_seconds
+        })
         self.get_logger().info('Sequence playback complete. Ready for player input.')
     
 

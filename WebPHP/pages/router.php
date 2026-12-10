@@ -10,6 +10,8 @@ if ($path === "/settings") {
     require "login.php";
 } elseif ($path === "/user") {
     require "userspace.php";
+} elseif ($path === "/settings/personnal"){
+    require "personnalSettings.php";
 }
 
 else {

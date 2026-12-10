@@ -43,7 +43,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         } else {
             $settings = getGameSettingsFromPost();
             $movements = $settings["movements"] ?? [];
-            
+
 
 
             $db = new SQLite3(dirname(__DIR__) . "/data/users.db");
@@ -103,7 +103,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $settings = getGameSettingsFromPost();
 
         $json = json_encode($settings, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-        $file = dirname(__DIR__) . "/data/effective_game_setting.json";
+        $file = dirname(__DIR__) . "/data/effective_game_settings.json";
 
         if ($json !== false && file_put_contents($file, $json, LOCK_EX) !== false) {
             $message = "Paramètres appliqués";
@@ -374,7 +374,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 <body>
     <header class="top-bar">
 
-        <a class="top-button" href="/user">Paramètres enregistrés</a>
+        <a class="top-button" href="/settings/personnal">Paramètres enregistrés</a>
         <a class="top-button" href="/user">Retourner au menu principal</a>
         
     </header>

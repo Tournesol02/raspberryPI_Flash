@@ -16,14 +16,13 @@
 """" ... """
 #Send move to perform to autonomous node
 """"ros2 topic pub --once /autonomous_command  interfaces/msg/AutonomousCommand "{movetype: 1, movement_done: false}" """
-import json
 import random
 
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import Bool, Int32MultiArray, Int32, String
+from std_msgs.msg import Bool, Int32MultiArray, Int32
 from std_srvs.srv import Trigger
-from interfaces.msg import AutonomousCommand, DetectedMotion
+from interfaces.msg import AutonomousCommand, DetectedMotion, GameStats
 
 STATE_GAME_OFF = 0
 STATE_SEQUENCE_PLAYING = 1
@@ -99,9 +98,9 @@ class GameManagerNode(Node):
             Int32, '/game/state', 10
         )
 
-        # Stats JSON pour croisement avec memomove_processor
+        # Structured game events for the statistics pipeline.
         self.stats_publisher = self.create_publisher(
-            String, '/game/stats', 10
+            GameStats, '/game/stats', 10
         )
 
         # Receive player list
@@ -156,23 +155,46 @@ class GameManagerNode(Node):
         )
 
     def publish_stat(self, event_type, **extra):
-        """Publie un événement de statistique au format JSON sur /game/stats."""
+        """Publish one structured statistics event on /game/stats."""
         now_ns = self.get_clock().now().nanoseconds
-        payload = {
-            'timestamp_ros_s': round(now_ns / 1_000_000_000, 6),
-            'event': event_type,
-            'game_running': self.game_running,
-            'game_state': self.game_state,
-            'round': len(self.sequence),
-            'replay_count': self.replay_count,
-            'max_replays': self.MAX_SEQUENCE_REPLAYS,
-            'step_index': self.index_of_expected,
-            'sequence': list(self.sequence),
-            'performed_sequence': list(self.performed_sequence),
-            'played_moves': list(self.played_moves),
+        message = GameStats()
+        message.timestamp_ros_s = round(now_ns / 1_000_000_000, 6)
+        message.event = event_type
+        message.game_running = self.game_running
+        message.game_state = self.game_state
+        message.round = len(self.sequence)
+        message.replay_count = self.replay_count
+        message.max_replays = self.MAX_SEQUENCE_REPLAYS
+        message.step_index = self.index_of_expected
+        message.sequence = list(self.sequence)
+        message.performed_sequence = list(self.performed_sequence)
+        message.played_moves = list(self.played_moves)
+
+        optional_fields = {
+            'new_move': ('has_new_move', 'new_move'),
+            'correct': ('has_correct', 'correct'),
+            'expected_move': ('has_expected_move', 'expected_move'),
+            'detected_move': ('has_detected_move', 'detected_move'),
+            'confidence': ('has_confidence', 'confidence'),
+            'reaction_time_s': ('has_reaction_time', 'reaction_time_s'),
+            'elapsed_s': ('has_elapsed', 'elapsed_s'),
+            'time_limit_s': ('has_time_limit', 'time_limit_s'),
+            'completed_rounds': ('has_completed_rounds', 'completed_rounds'),
         }
-        payload.update(extra)
-        self.stats_publisher.publish(String(data=json.dumps(payload)))
+        for source_field, (presence_field, message_field) in optional_fields.items():
+            if source_field in extra and extra[source_field] is not None:
+                setattr(message, presence_field, True)
+                setattr(message, message_field, extra[source_field])
+
+        for field in ('expected_sequence', 'player_input', 'last_input'):
+            if field in extra and extra[field] is not None:
+                setattr(message, field, list(extra[field]))
+
+        for field in ('source', 'reason'):
+            if field in extra and extra[field] is not None:
+                setattr(message, field, str(extra[field]))
+
+        self.stats_publisher.publish(message)
 
     def _log_game_over(self):
         banner = (

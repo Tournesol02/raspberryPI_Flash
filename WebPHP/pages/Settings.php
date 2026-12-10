@@ -233,6 +233,16 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             accent-color: #4f46e5;
         }
 
+        .submit-buttons {
+            display: flex;
+            width: 100%;
+            gap: 12px;
+        }
+
+        .submit-buttons button {
+            flex: 1;
+        }
+
         button,
         .top-button {
             /* Agrandit la zone cliquable à l'intérieur des boutons. */

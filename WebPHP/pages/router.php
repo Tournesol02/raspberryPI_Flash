@@ -12,6 +12,8 @@ if ($path === "/settings") {
     require "userspace.php";
 } elseif ($path === "/settings/personnal"){
     require "personnalSettings.php";
+} elseif ($path === "/logout"){
+    require "logout.php";
 }
 
 else {

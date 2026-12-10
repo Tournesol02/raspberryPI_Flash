@@ -34,8 +34,8 @@ MAX_STEP_ID = 7
 
 STEP_MAPPING = {"MARCHE_AVANT":1,
                 "MARCHE_ARRIERE":2,
-                "PAS_GAUCHE":3,
-                "PAS_DROIT":4,
+                "PAS_DROIT":3,
+                "PAS_GAUCHE":4,
                 "BRAS_GAUCHE_LEVE":5,
                 "BRAS_DROIT_LEVE":6,
                 "DEUX_BRAS_LEVES":7}

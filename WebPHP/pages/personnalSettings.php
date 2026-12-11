@@ -33,7 +33,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && ($_POST["action"] ?? "") === "delet
         $result = $statement->execute();
 
         if ($result !== false && $db->changes() > 0) {
-            $message = "Paramétrage supprimé.";
+            $message = "Paramétrage « " . $settingName . " » supprimé.";
             $messageType = "success";
         } else {
             $message = "Paramétrage introuvable ou impossible à supprimer.";
@@ -75,7 +75,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && ($_POST["action"] ?? "") === "apply
             $file = dirname(__DIR__) . "/data/effective_game_settings.json";
 
             if ($json !== false && file_put_contents($file, $json, LOCK_EX) !== false) {
-                $message = "Paramétrage appliqué à la partie.";
+                $message = "Le paramétrage « " . $setting["setting_name"] . " » a été appliqué à la partie.";
                 $messageType = "success";
             } else {
                 $message = "Impossible d'appliquer ce paramétrage.";

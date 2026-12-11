@@ -215,6 +215,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             gap: 20px;
         }
 
+        #setting-name-field[hidden] {
+            display: none;
+        }
+
         .field label,
         legend {
             /* Rend les libellés de champs et de groupe plus visibles. */
@@ -307,6 +311,14 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         .submit-buttons button {
             flex: 1;
+        }
+
+        .submit-buttons button[hidden] {
+            display: none;
+        }
+
+        .cancel-button {
+            background: #64748b;
         }
 
         button,
@@ -412,19 +424,19 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 <input type="number" id="time_added_per_round" name="time_added_per_round" min="0" value="<?= htmlspecialchars($_POST["time_added_per_round"] ?? "", ENT_QUOTES, "UTF-8") ?>" required>
             </div>
             
-            <?php if ($ask_for_name): ?>
-                <div class="field">
-                    <label for="setting_name">Nom du paramétrage</label>
-                    <input type="text" id="setting_name" name="setting_name" maxlength="100" value="<?= htmlspecialchars($_POST["setting_name"] ?? "", ENT_QUOTES, "UTF-8") ?>" required>
-                </div>
-            <?php endif; ?>
+            <div class="field" id="setting-name-field" <?= $ask_for_name ? "" : "hidden" ?>>
+                <label for="setting_name">Nom du paramétrage</label>
+                <input type="text" id="setting_name" name="setting_name" maxlength="100" value="<?= htmlspecialchars($_POST["setting_name"] ?? "", ENT_QUOTES, "UTF-8") ?>" <?= $ask_for_name ? "required autofocus" : "" ?>>
+            </div>
 
             <div class="submit-buttons">
                 <?php if ($ask_for_name): ?>
+                    <button class="cancel-button" type="submit" name="action" value="cancel">Annuler l'enregistrement</button>
                     <button type="submit" name="action" value="save">Enregistrer</button>
                 <?php else: ?>
-                    <button type="submit" name="action" value="apply">Appliquer</button>
-                    <button type="submit" name="action" value="save">Enregistrer</button>
+                    <button type="submit" name="action" value="apply" id="apply-settings-button">Appliquer</button>
+                    <button type="submit" name="action" value="save" id="save-settings-button">Enregistrer</button>
+                    <button class="cancel-button" type="button" id="cancel-save-button" hidden>Annuler l'enregistrement</button>
                 <?php endif; ?>
             </div>
         </form>
@@ -439,5 +451,54 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         </div>
 
     <?php endif; ?>
+
+    <script>
+        // Repère le formulaire qui envoie les paramètres à la route /settings.
+        const settingsForm = document.querySelector('form[action="/settings"]');
+        // Repère le conteneur qui affiche le champ du nom.
+        const nameField = document.getElementById("setting-name-field");
+        // Repère le champ où l'utilisateur saisit le nom du paramétrage.
+        const nameInput = document.getElementById("setting_name");
+        // Repère le bouton qui déclenche l'enregistrement.
+        const saveButton = document.getElementById("save-settings-button");
+        const applyButton = document.getElementById("apply-settings-button");
+        const cancelSaveButton = document.getElementById("cancel-save-button");
+
+        // Continue seulement si les éléments nécessaires existent dans la page.
+        if (settingsForm && nameField && nameInput && saveButton && applyButton && cancelSaveButton) {
+            // Au premier clic sur « Enregistrer », affiche le champ du nom sans envoyer le formulaire.
+            saveButton.addEventListener("click", (event) => {
+                if (nameField.hidden) {
+                    // Empêche le rechargement de la page à cette première étape.
+                    event.preventDefault();
+
+                    // Vérifie les autres champs obligatoires avant de demander le nom.
+                    if (!settingsForm.reportValidity()) {
+                        return;
+                    }
+
+                    // Affiche et rend obligatoire le champ du nom.
+                    nameField.hidden = false;
+                    nameInput.required = true;
+                    // Masque « Appliquer » et affiche « Annuler l'enregistrement ».
+                    applyButton.hidden = true;
+                    cancelSaveButton.hidden = false;
+                    // Place le curseur dans le champ puis fait défiler la page jusqu'à lui.
+                    nameInput.focus({ preventScroll: true });
+                    nameField.scrollIntoView({ behavior: "smooth", block: "center" });
+                }
+                // Au clic suivant sur « Enregistrer », le formulaire est envoyé normalement à PHP.
+            });
+
+            // Permet de revenir à l'état initial sans envoyer le formulaire.
+            cancelSaveButton.addEventListener("click", () => {
+                nameField.hidden = true;
+                nameInput.required = false;
+                nameInput.value = "";
+                applyButton.hidden = false;
+                cancelSaveButton.hidden = true;
+            });
+        }
+    </script>
 </body>
 </html>

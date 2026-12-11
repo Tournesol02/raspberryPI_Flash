@@ -1,3 +1,10 @@
+<?php
+session_start();
+if(empty($_SESSION['logged_in'])){
+    $_SESSION['logged_in'] = false;
+}
+?>
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>

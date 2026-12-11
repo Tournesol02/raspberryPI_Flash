@@ -1,7 +1,7 @@
 <?php
 session_start();
 
-if (empty($_SESSION["logged_in"]) || empty($_SESSION["username"])) {
+if (($_SESSION["logged_in"] ?? false) !== true) {
     header("Location: /login");
     exit;
 }

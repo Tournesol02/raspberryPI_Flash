@@ -1,5 +1,12 @@
 <?php
 session_start();
+if(empty($_SESSION['logged_in'])){
+    $_SESSION['logged_in'] = false;
+}
+else if($_SESSION['logged_in'] === true){
+    header("Location: /user");
+    exit;
+}
 $message = "";
 
 // quand l'utilisateur va soumettre son formulaire contenant mot de passe et username, la requête POST est soumise au serveur

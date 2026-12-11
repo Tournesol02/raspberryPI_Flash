@@ -22,8 +22,8 @@ function getGameSettingsFromPost(): array
 }
 
 session_start();
-if (empty($_SESSION['logged_in'])) {
-    header('/login');
+if (($_SESSION["logged_in"] ?? false) !== true) {
+    header("Location: /login");
     exit;
 }
 

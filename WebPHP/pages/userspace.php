@@ -1,8 +1,7 @@
 <?php
 session_start();
-if(empty($_SESSION['logged_in']))
-{
-    header('/login');
+if (($_SESSION["logged_in"] ?? false) !== true) {
+    header("Location: /login");
     exit;
 }
 ?>
@@ -12,6 +11,7 @@ if(empty($_SESSION['logged_in']))
 
 <head>
     <style>
+
 
         body {
             min-height: 100vh;
@@ -32,6 +32,7 @@ if(empty($_SESSION['logged_in']))
         }
 
         .top-button {
+            margin: 10px;
             padding: 12px 20px;
             border: 0;
             border-radius: 12px;
@@ -64,6 +65,7 @@ if(empty($_SESSION['logged_in']))
 
     <header class="top-bar">
             <a class="top-button" href="/settings">Paramètres</a>
+            <a class="top-button" href="/logout">Déconnexion</a>
     </header>
 
     <main class="main-container">

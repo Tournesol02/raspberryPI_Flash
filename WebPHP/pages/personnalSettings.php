@@ -287,21 +287,14 @@ if ($listStatement !== false) {
                                     <div>Nombre total de pas : <?= (int) $setting["total_steps"] ?></div>
                                     <div>Temps du premier round : <?= (int) $setting["first_round_time"] ?> secondes</div>
                                     <div>Temps ajouté par round : <?= (int) $setting["time_added_per_round"] ?> secondes</div>
-                                    <div>Mouvements autorisés :
-                                        <?php
-                                        $allowedLabels = [];
-                                        foreach ($movementLabels as $column => $label) {
-                                            if ((int) $setting[$column] === 1) {
-                                                $allowedLabels[] = $label;
-                                            }
-                                        }
-                                        echo htmlspecialchars(
-                                            $allowedLabels === [] ? "Aucun" : implode(", ", $allowedLabels),
-                                            ENT_QUOTES,
-                                            "UTF-8"
-                                        );
-                                        ?>
-                                    </div>
+                                    <div>Fréquence des mouvements :</div>
+                                    <?php foreach ($movementLabels as $column => $label): ?>
+                                        <div>
+                                            <?= htmlspecialchars($label, ENT_QUOTES, "UTF-8") ?> :
+                                            <?= (int) $setting[$column] ?>/10
+                                            <?= (int) $setting[$column] === 0 ? "(jamais)" : "" ?>
+                                        </div>
+                                    <?php endforeach; ?>
                                 </div>
 
                                 <form action="/settings/personnal" method="POST">

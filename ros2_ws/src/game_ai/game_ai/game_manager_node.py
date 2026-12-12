@@ -306,6 +306,7 @@ class GameManagerNode(Node):
             and not self.game_running
         ):
             self.get_logger().info('Start gesture detected. Starting the game.')
+            # récupérer la config utilisateur
             self.start_game()
             return
 

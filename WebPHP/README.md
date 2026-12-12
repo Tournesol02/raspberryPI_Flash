@@ -12,7 +12,12 @@ uncommenting the lines "extension_dir=./ext" and "extension=sqlite3" and renamin
 
 # Start the PHP server
 
-php -S 0.0.0.0:8000 pages/router.php
+php -S 0.0.0.0:8000 pages/router.php from WebPHP folder
+
+or you can start using scripts/runserver.sh :
+
+bash runServer.sh  local 8000 : run in local with port 8000
+bash runServer.sh  network 8000 : run in network with port 8000
 
 # In PowerShell, run as Administrator: forward Windows port 8000 to WSL
 # Get the current WSL IP with: wsl hostname -I

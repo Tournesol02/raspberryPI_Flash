@@ -303,6 +303,11 @@ class GameManagerNode(Node):
         return unique_moves.pop()
 
     def get_ai_prediction(self, message):
+        current_move = (
+            self.extract_clean_move(message)
+            if self.game_running and self.waiting_for_input
+            else None
+        )
         if self.game_running:
             self.get_logger().info(
                 f"[AI] wait={self.waiting_for_input} person={message.person_detected} "
@@ -323,8 +328,6 @@ class GameManagerNode(Node):
 
         if not (self.game_running and self.waiting_for_input):
             return
-
-        current_move = self.extract_clean_move(message)
 
         # Frame bruitée ou ambiguë : on réinitialise le compteur de stabilité
         if current_move is None:

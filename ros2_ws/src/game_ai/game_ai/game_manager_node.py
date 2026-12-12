@@ -145,12 +145,14 @@ class GameManagerNode(Node):
         )
 
         self.state_timer = self.create_timer(0.1, self.publish_game_state)
-
+	#For initiating a game
         self.get_logger().info('Game manager ready. Call /game/start or wave right hand (SALUT_MAIN_DROITE).')
 
         #For logging data:
-        self.wanted_file = Path.home() / 'game_sequence_wanted.txt'
-        self.done_file = Path.home() / 'game_sequence_done.txt'
+        self.wanted_file = Path.home('/home/pi/Pi4_ros2_ws_Simon/datalogger/game_sequence_wanted.txt')
+        self.done_file = Path.home('/home/pi/Pi4_ros2_ws_Simon/datalogger/game_sequence_done.txt')
+
+
 
     #Functions to write in the sequence sent file and the sequence seen file
     def save_wanted_sequence(self):
@@ -159,9 +161,8 @@ class GameManagerNode(Node):
     def save_done_sequence(self):
         with open(self.done_file, 'a') as f:
             f.write(' '.join(map(str, self.played_moves)) + '\n')
-        
-        
-        
+
+
     def _elapsed_input_s(self):
         if self.input_start_time is None:
             return None

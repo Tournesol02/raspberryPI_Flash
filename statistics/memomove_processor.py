@@ -552,6 +552,20 @@ def group_consecutive_movements(
     return segments
 
 
+def remove_short_gesture_segments(
+    segments: List[MovementSegment], min_duration_s: float
+) -> Tuple[List[MovementSegment], int]:
+    """Élimine les segments actifs trop courts pour être des gestes volontaires."""
+    kept = [
+        segment for segment in segments
+        if not segment.is_active_gesture or segment.core_duration_s >= min_duration_s
+    ]
+    removed_count = len(segments) - len(kept)
+    for segment_id, segment in enumerate(kept, start=1):
+        segment.segment_id = segment_id
+    return kept, removed_count
+
+
 def export_segments_json(
     segments: List[MovementSegment],
     output_path: str,
@@ -586,6 +600,13 @@ def analyze_game_stats(records: List[Dict[str, Any]]) -> Dict[str, Any]:
         round_number = int(data.get("round", 0))
 
         if event == "input_window_open":
+            previous = active_attempt_by_round.get(round_number)
+            if previous is not None:
+                previous.update({
+                    "end_elapsed_s": elapsed,
+                    "correct": False,
+                    "result_source": "replaced_by_replay",
+                })
             attempt = {
                 "round": round_number,
                 "replay_count": int(data.get("replay_count", 0)),
@@ -593,8 +614,9 @@ def analyze_game_stats(records: List[Dict[str, Any]]) -> Dict[str, Any]:
                 "end_elapsed_s": None,
                 "time_limit_s": data.get("time_limit_s") if data.get("has_time_limit") else None,
                 "correct": None,
-                "expected_sequence": [],
+                "expected_sequence": list(data.get("sequence", [])),
                 "player_input": [],
+                "move_events": [],
             }
             attempts.append(attempt)
             active_attempt_by_round[round_number] = attempt
@@ -613,6 +635,7 @@ def analyze_game_stats(records: List[Dict[str, Any]]) -> Dict[str, Any]:
                 "correct": bool(data.get("correct", False)),
                 "expected_sequence": list(data.get("expected_sequence", [])),
                 "player_input": list(data.get("player_input", [])),
+                "result_source": "round_result",
             })
         elif event == "sequence_replay":
             replay_events += 1
@@ -627,10 +650,47 @@ def analyze_game_stats(records: List[Dict[str, Any]]) -> Dict[str, Any]:
             if data.get("has_reaction_time"):
                 reaction_times.append(float(data["reaction_time_s"]))
 
+            attempt = active_attempt_by_round.get(round_number)
+            if attempt is not None:
+                move_event = {
+                    "elapsed_s": elapsed,
+                    "event": event,
+                    "expected_move": data.get("expected_move") if data.get("has_expected_move") else None,
+                    "detected_move": move,
+                    "confidence": data.get("confidence") if data.get("has_confidence") else None,
+                    "reaction_time_s": data.get("reaction_time_s") if data.get("has_reaction_time") else None,
+                }
+                attempt["move_events"].append(move_event)
+                attempt["expected_sequence"] = list(data.get("sequence", attempt["expected_sequence"]))
+                attempt["player_input"] = list(data.get("played_moves", attempt["player_input"]))
+
+                sequence = attempt["expected_sequence"]
+                if (
+                    event == "move_correct"
+                    and sequence
+                    and int(data.get("step_index", 0)) >= len(sequence)
+                ):
+                    # Les anciennes sessions peuvent ne pas contenir round_result.
+                    # Le dernier move_correct confirme que le jeu a validé toute la séquence.
+                    attempt.update({
+                        "end_elapsed_s": elapsed,
+                        "correct": attempt["player_input"] == sequence,
+                        "result_source": "completed_move_sequence",
+                    })
+                    active_attempt_by_round.pop(round_number, None)
+
     completed_attempts = [a for a in attempts if a.get("correct") is not None]
     successful_attempts = [a for a in completed_attempts if a["correct"]]
     failed_attempts = [a for a in completed_attempts if not a["correct"]]
     successful_rounds = sorted({a["round"] for a in successful_attempts})
+    max_replay_by_round: Dict[int, int] = {}
+    for attempt in attempts:
+        round_number = int(attempt["round"])
+        max_replay_by_round[round_number] = max(
+            max_replay_by_round.get(round_number, 0),
+            int(attempt.get("replay_count", 0)),
+        )
+    replay_events = max(replay_events, sum(max_replay_by_round.values()))
 
     for stats in move_counts.values():
         stats["accuracy"] = (
@@ -666,11 +726,15 @@ def analyze_game_stats(records: List[Dict[str, Any]]) -> Dict[str, Any]:
 def annotate_segments_with_game_results(
     segments: List[MovementSegment], game_analysis: Dict[str, Any]
 ) -> None:
-    """Associe chaque segment à la tentative joueur pendant laquelle il a eu lieu."""
+    """Associe les segments aux manches et construit une séquence de gestes par manche."""
     attempts = [
         attempt for attempt in game_analysis["attempts"]
         if attempt.get("start_elapsed_s") is not None
     ]
+    for attempt in attempts:
+        attempt["detected_segments"] = []
+        attempt["detected_motion_sequence"] = []
+
     for segment in segments:
         midpoint = (segment.core_start_elapsed_s + segment.core_end_elapsed_s) / 2.0
         for attempt in attempts:
@@ -679,7 +743,43 @@ def annotate_segments_with_game_results(
             if midpoint >= start and (end is None or midpoint <= end):
                 segment.game_round = attempt["round"]
                 segment.game_sequence_success = attempt.get("correct")
+                move_id = _game_move_id(segment.state)
+                attempt["detected_segments"].append({
+                    "segment_id": segment.segment_id,
+                    "start_elapsed_s": segment.core_start_elapsed_s,
+                    "end_elapsed_s": segment.core_end_elapsed_s,
+                    "duration_s": segment.core_duration_s,
+                    "state_label": segment.state_label,
+                    "move_id": move_id,
+                    "mean_confidence": segment.mean_confidence,
+                })
+                if (
+                    move_id is not None
+                    and (
+                        not attempt["detected_motion_sequence"]
+                        or attempt["detected_motion_sequence"][-1] != move_id
+                    )
+                ):
+                    attempt["detected_motion_sequence"].append(move_id)
                 break
+
+
+def _game_move_id(state: Dict[str, Any]) -> Optional[int]:
+    """Convertit les libellés de vision selon le mapping du game_manager_node."""
+    mapping = {
+        "PAS_DROIT": 3,
+        "PAS_GAUCHE": 4,
+        "MARCHE_AVANT": 1,
+        "MARCHE_ARRIERE": 2,
+        "BRAS_GAUCHE_LEVE": 5,
+        "BRAS_DROIT_LEVE": 6,
+        "DEUX_BRAS_LEVES": 7,
+    }
+    for field_name in ("dynamic_event", "walk", "posture"):
+        value = state.get(field_name, "")
+        if value in mapping:
+            return mapping[value]
+    return None
 
 
 def plot_timeline(
@@ -913,6 +1013,12 @@ def main():
         default=0,
         help="Nombre max de frames vides isolées à lisser avant regroupement (défaut: 0)",
     )
+    parser.add_argument(
+        "--min-movement-duration",
+        type=float,
+        default=0.35,
+        help="Durée minimale du noyau d'un geste actif en secondes (défaut: 0.35)",
+    )
     parser.add_argument("--gif", action="store_true", help="Générer aussi un GIF animé par segment actif")
     args = parser.parse_args()
 
@@ -937,12 +1043,16 @@ def main():
         post_margin_s=args.post_margin,
         max_overlap_s=args.max_overlap,
     )
+    segments, removed_short_count = remove_short_gesture_segments(
+        segments, min_duration_s=max(0.0, args.min_movement_duration)
+    )
     game_analysis = analyze_game_stats(game_stats_records)
     annotate_segments_with_game_results(segments, game_analysis)
 
     print(
         f"=== Résumé de la session ({len(synced)} frames -> {len(segments)} segments | "
-        f"marges -{args.pre_margin}s / +{args.post_margin}s, chevauchement max {args.max_overlap}s) ==="
+        f"marges -{args.pre_margin}s / +{args.post_margin}s, chevauchement max {args.max_overlap}s | "
+        f"{removed_short_count} segments parasites éliminés (< {args.min_movement_duration}s)) ==="
     )
     for seg in segments:
         kpts_ok = sum(1 for f in seg.frames if len(f.keypoints) > 0)
@@ -978,7 +1088,8 @@ def main():
             result_label = "réussie" if result is True else "échouée" if result is False else "sans résultat"
             print(
                 f"Manche {attempt['round']} (rejeu {attempt['replay_count']}) : {result_label} | "
-                f"attendu={attempt['expected_sequence']} joué={attempt['player_input']}"
+                f"attendu={attempt['expected_sequence']} joué={attempt['player_input']} | "
+                f"mouvements vidéo={attempt.get('detected_motion_sequence', [])}"
             )
     else:
         print("Aucune donnée /game/stats trouvée ; résultats du jeu indisponibles.")

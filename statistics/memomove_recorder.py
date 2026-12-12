@@ -119,10 +119,14 @@ class MemoMoveRecorder(Node):
         # Le résultat de manche appartient à la réponse qui vient de se terminer.
         # On le conserve pour que le processeur puisse mesurer la réussite réelle.
         if self.recording_enabled or msg.event == "round_result":
-            self._record_callback(self.game_stats_topic, msg)
+            self._record_callback(
+                self.game_stats_topic,
+                msg,
+                force=msg.event == "round_result",
+            )
 
-    def _record_callback(self, topic: str, msg):
-        if not self.recording_enabled:
+    def _record_callback(self, topic: str, msg, force: bool = False):
+        if not self.recording_enabled and not force:
             return
 
         now_unix = time.time()

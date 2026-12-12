@@ -36,66 +36,94 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
     if ($action === "save") {
         $settingName = trim($_POST["setting_name"] ?? "");
+        $username = $_SESSION["username"] ?? "";
 
         if ($settingName === "") {
             // Au premier clic, demande le nom avant d'enregistrer le paramétrage.
             $ask_for_name = true;
+        } elseif ($username === "") {
+            $message = "Impossible d'identifier l'utilisateur connecté.";
+            $message_type = "error";
+            $ask_for_name = true;
         } else {
             $settings = getGameSettingsFromPost();
             $movements = $settings["movements"] ?? [];
-
-
-
             $db = new SQLite3(dirname(__DIR__) . "/data/users.db");
-            $statement = $db->prepare(
-                "INSERT INTO settings (
-                    username, setting_name, total_steps, first_round_time, time_added_per_round,
-                    pas_gauche, pas_droite, pas_avant, pas_arriere,
-                    bras_gauche_leve, bras_droit_leve, deux_bras_leves
-                ) VALUES (
-                    :username, :setting_name, :total_steps, :first_round_time, :time_added_per_round,
-                    :pas_gauche, :pas_droite, :pas_avant, :pas_arriere,
-                    :bras_gauche_leve, :bras_droit_leve, :deux_bras_leves
-                )"
+
+            // Vérifie que cet utilisateur n'a pas déjà un paramétrage portant ce nom.
+            $checkStatement = $db->prepare(
+                "SELECT 1 FROM settings WHERE username = :username AND setting_name = :setting_name LIMIT 1"
             );
 
-            if ($statement === false) {
-                $message = "Impossible de préparer l'enregistrement du paramétrage.";
+            if ($checkStatement === false) {
+                $message = "Impossible de vérifier si ce nom est déjà utilisé.";
                 $message_type = "error";
                 $ask_for_name = true;
             } else {
-                $statement->bindValue(":username", $_SESSION["username"] ?? "", SQLITE3_TEXT);
-                $statement->bindValue(":setting_name", $settingName, SQLITE3_TEXT);
-                $statement->bindValue(":total_steps", $settings["total_steps"], SQLITE3_INTEGER);
-                $statement->bindValue(":first_round_time", $settings["first_round_time"], SQLITE3_INTEGER);
-                $statement->bindValue(":time_added_per_round", $settings["time_added_per_round"], SQLITE3_INTEGER);
+                $checkStatement->bindValue(":username", $username, SQLITE3_TEXT);
+                $checkStatement->bindValue(":setting_name", $settingName, SQLITE3_TEXT);
+                $checkResult = $checkStatement->execute();
 
-                $movementColumns = [
-                    "pas_gauche",
-                    "pas_droite",
-                    "pas_avant",
-                    "pas_arriere",
-                    "bras_gauche_leve",
-                    "bras_droit_leve",
-                    "deux_bras_leves",
-                ];
-
-                foreach ($movementColumns as $movement) {
-                    $statement->bindValue(
-                        ":" . $movement,
-                        in_array($movement, $movements, true) ? 1 : 0,
-                        SQLITE3_INTEGER
-                    );
-                }
-
-                $result = $statement->execute();
-                if ($result !== false) {
-                    $message = "Paramétrage enregistré.";
-                    $message_type = "success";
-                } else {
-                    $message = "Enregistrement impossible. Ce nom existe peut-être déjà.";
+                if ($checkResult === false) {
+                    $message = "Impossible de vérifier si ce nom est déjà utilisé.";
                     $message_type = "error";
                     $ask_for_name = true;
+                } elseif ($checkResult->fetchArray(SQLITE3_NUM) !== false) {
+                    $message = "Vous avez déjà un paramétrage portant ce nom. Choisissez-en un autre.";
+                    $message_type = "error";
+                    $ask_for_name = true;
+                } else {
+                    $statement = $db->prepare(
+                        "INSERT INTO settings (
+                            username, setting_name, total_steps, first_round_time, time_added_per_round,
+                            pas_gauche, pas_droite, pas_avant, pas_arriere,
+                            bras_gauche_leve, bras_droit_leve, deux_bras_leves
+                        ) VALUES (
+                            :username, :setting_name, :total_steps, :first_round_time, :time_added_per_round,
+                            :pas_gauche, :pas_droite, :pas_avant, :pas_arriere,
+                            :bras_gauche_leve, :bras_droit_leve, :deux_bras_leves
+                        )"
+                    );
+
+                    if ($statement === false) {
+                        $message = "Impossible de préparer l'enregistrement du paramétrage.";
+                        $message_type = "error";
+                        $ask_for_name = true;
+                    } else {
+                        $statement->bindValue(":username", $username, SQLITE3_TEXT);
+                        $statement->bindValue(":setting_name", $settingName, SQLITE3_TEXT);
+                        $statement->bindValue(":total_steps", $settings["total_steps"], SQLITE3_INTEGER);
+                        $statement->bindValue(":first_round_time", $settings["first_round_time"], SQLITE3_INTEGER);
+                        $statement->bindValue(":time_added_per_round", $settings["time_added_per_round"], SQLITE3_INTEGER);
+
+                        $movementColumns = [
+                            "pas_gauche",
+                            "pas_droite",
+                            "pas_avant",
+                            "pas_arriere",
+                            "bras_gauche_leve",
+                            "bras_droit_leve",
+                            "deux_bras_leves",
+                        ];
+
+                        foreach ($movementColumns as $movement) {
+                            $statement->bindValue(
+                                ":" . $movement,
+                                in_array($movement, $movements, true) ? 1 : 0,
+                                SQLITE3_INTEGER
+                            );
+                        }
+
+                        $result = $statement->execute();
+                        if ($result !== false) {
+                            $message = "Paramétrage enregistré.";
+                            $message_type = "success";
+                        } else {
+                            $message = "Enregistrement impossible.";
+                            $message_type = "error";
+                            $ask_for_name = true;
+                        }
+                    }
                 }
             }
         }
@@ -439,18 +467,15 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     <button class="cancel-button" type="button" id="cancel-save-button" hidden>Annuler l'enregistrement</button>
                 <?php endif; ?>
             </div>
+
+            <!-- Affiche le résultat juste sous les boutons du formulaire. -->
+            <?php if ($message !== ""): ?>
+                <div class="message <?= $message_type ?>">
+                    <?= htmlspecialchars($message) ?>
+                </div>
+            <?php endif; ?>
         </form>
     </main>
-    <!-- N'affiche cette zone que si le traitement a produit un message. -->
-    <?php if ($message !== ""): ?>
-
-        <!-- La classe indique le style du message : succès ou erreur. -->
-        <div class="message <?= $message_type ?>">
-            <!-- Échappe le texte avant de l'insérer dans la page HTML. -->
-            <?= htmlspecialchars($message) ?>
-        </div>
-
-    <?php endif; ?>
 
     <script>
         // Repère le formulaire qui envoie les paramètres à la route /settings.

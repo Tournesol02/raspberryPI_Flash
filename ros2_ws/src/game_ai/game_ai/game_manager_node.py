@@ -50,8 +50,9 @@ class GameManagerNode(Node):
     INPUT_EXTRA_TIME_PER_STEP_SECONDS = 2.0
 
     # --- PARAMÈTRES DE SÉVÉRITÉ ---
-    MIN_CONFIDENCE = 0.80            # Seuil minimal de confiance IA
-    REQUIRED_CONSECUTIVE_FRAMES = 5  # Confirmation sur environ 0,5 s à 10 Hz
+    MIN_CONFIDENCE = 0.70            # Seuil minimal de confiance IA
+    MOVE_VOTE_WINDOW = 5             # Fenêtre d'environ 0,5 s à 10 Hz
+    REQUIRED_MOVE_VOTES = 3          # Tolère jusqu'à deux frames instables
 
     def __init__(self):
         super().__init__('game_manager_node')
@@ -85,7 +86,9 @@ class GameManagerNode(Node):
         # filtres de détection
         self.candidate_move = None
         self.candidate_count = 0
+        self.candidate_frames = []
         self.must_return_to_neutral = False
+        self.last_confirmed_move = None
 
         # Publish current sequence: [1], [1, 4], [1, 4, 2], ...
         self.sequence_publisher = self.create_publisher(
@@ -252,7 +255,9 @@ class GameManagerNode(Node):
         # Réinitialisation des filtres de détection
         self.candidate_move = None
         self.candidate_count = 0
+        self.candidate_frames = []
         self.must_return_to_neutral = False
+        self.last_confirmed_move = None
 
         self.ready_publisher.publish(Bool(data=False))
         self.set_game_state(STATE_SEQUENCE_PLAYING)
@@ -328,10 +333,8 @@ class GameManagerNode(Node):
         if not (self.game_running and self.waiting_for_input):
             return
 
-        # Frame bruitée ou ambiguë : on réinitialise le compteur de stabilité
+        # Une frame bruitée ou ambiguë ne compte pas comme un vote.
         if current_move is None:
-            self.candidate_move = None
-            self.candidate_count = 0
             return
 
         # Attente du retour au neutre entre deux mouvements
@@ -340,23 +343,29 @@ class GameManagerNode(Node):
                 self.must_return_to_neutral = False
                 self.candidate_move = None
                 self.candidate_count = 0
+                self.candidate_frames = []
                 self.get_logger().info('Position neutre détectée, prêt pour le mouvement suivant.')
-            return
+                return
+            # Si l'IA manque le neutre, un autre geste stable réarme la détection.
+            # Le même geste doit toujours être relâché pour ne pas compter deux fois.
+            if current_move == self.last_confirmed_move:
+                return
+            self.must_return_to_neutral = False
 
         if current_move == 'NEUTRAL':
             self.candidate_move = None
             self.candidate_count = 0
+            self.candidate_frames = []
             return
 
-        # Comptage de persistance temporelle (anti-rebond)
-        if current_move == self.candidate_move:
-            self.candidate_count += 1
-        else:
-            self.candidate_move = current_move
-            self.candidate_count = 1
+        # Vote temporel : quelques prédictions manquées ne coupent pas le geste.
+        self.candidate_frames.append(current_move)
+        self.candidate_frames = self.candidate_frames[-self.MOVE_VOTE_WINDOW:]
+        self.candidate_move = current_move
+        self.candidate_count = self.candidate_frames.count(current_move)
 
-        # Validation une fois le seuil de frames consécutives atteint
-        if self.candidate_count >= self.REQUIRED_CONSECUTIVE_FRAMES:
+        # Valide le mouvement s'il apparaît dans la majorité des dernières frames.
+        if self.candidate_count >= self.REQUIRED_MOVE_VOTES:
             self.evaluate_confirmed_move(current_move, float(message.confidence))
 
     def evaluate_confirmed_move(self, confirmed_move, confidence=None):
@@ -368,8 +377,10 @@ class GameManagerNode(Node):
             self.performed_sequence.append(confirmed_move)
             self.index_of_expected += 1
             self.must_return_to_neutral = True  # Oblige à relâcher le geste
+            self.last_confirmed_move = confirmed_move
             self.candidate_move = None
             self.candidate_count = 0
+            self.candidate_frames = []
             self.get_logger().info(
                 f'Mouvement {confirmed_move} validé ({self.index_of_expected}/{len(self.sequence)})'
             )
@@ -398,8 +409,10 @@ class GameManagerNode(Node):
             # Une détection erronée ne termine pas le tour : le joueur peut
             # revenir au neutre puis refaire le mouvement attendu avant le délai.
             self.must_return_to_neutral = True
+            self.last_confirmed_move = confirmed_move
             self.candidate_move = None
             self.candidate_count = 0
+            self.candidate_frames = []
 
     # check if player succeed to perform the whole step
     def check_success(self):

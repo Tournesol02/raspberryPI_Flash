@@ -51,8 +51,7 @@ class GameManagerNode(Node):
 
     # --- PARAMÈTRES DE SÉVÉRITÉ ---
     MIN_CONFIDENCE = 0.80            # Seuil minimal de confiance IA
-    REQUIRED_CONSECUTIVE_FRAMES = 3  # Nombre de frames consécutives (3 = 0.3s à 10Hz)
-    STRICT_FAIL_ON_WRONG_MOVE = True # Échec immédiat si un mauvais mouvement est maintenu
+    REQUIRED_CONSECUTIVE_FRAMES = 5  # Confirmation sur environ 0,5 s à 10 Hz
 
     def __init__(self):
         super().__init__('game_manager_node')
@@ -361,11 +360,11 @@ class GameManagerNode(Node):
             self.evaluate_confirmed_move(current_move, float(message.confidence))
 
     def evaluate_confirmed_move(self, confirmed_move, confidence=None):
-        self.played_moves.append(confirmed_move)
         expected_move = self.sequence[self.index_of_expected]
         elapsed_s = self._elapsed_input_s()
 
         if confirmed_move == expected_move:
+            self.played_moves.append(confirmed_move)
             self.performed_sequence.append(confirmed_move)
             self.index_of_expected += 1
             self.must_return_to_neutral = True  # Oblige à relâcher le geste
@@ -396,11 +395,11 @@ class GameManagerNode(Node):
                 confidence=confidence,
                 reaction_time_s=elapsed_s,
             )
-            if self.STRICT_FAIL_ON_WRONG_MOVE:
-                self.candidate_move = None
-                self.candidate_count = 0
-                self.input_start_time = None
-                self.verify_player_sequence()
+            # Une détection erronée ne termine pas le tour : le joueur peut
+            # revenir au neutre puis refaire le mouvement attendu avant le délai.
+            self.must_return_to_neutral = True
+            self.candidate_move = None
+            self.candidate_count = 0
 
     # check if player succeed to perform the whole step
     def check_success(self):

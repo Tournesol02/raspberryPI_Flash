@@ -16,8 +16,6 @@
 """" ... """
 #Send move to perform to autonomous node
 """"ros2 topic pub --once /autonomous_command  interfaces/msg/AutonomousCommand "{movetype: 1, movement_done: false}" """
-import json
-from pathlib import Path
 import random
 
 import rclpy
@@ -44,16 +42,6 @@ STEP_MAPPING = {
     "DEUX_BRAS_LEVES": 7,
 }
 
-JSON_MOVEMENT_TO_STEP_ID = {
-    "pas_avant": STEP_MAPPING["MARCHE_AVANT"],
-    "pas_arriere": STEP_MAPPING["MARCHE_ARRIERE"],
-    "pas_droite": STEP_MAPPING["PAS_DROIT"],
-    "pas_gauche": STEP_MAPPING["PAS_GAUCHE"],
-    "bras_gauche_leve": STEP_MAPPING["BRAS_GAUCHE_LEVE"],
-    "bras_droit_leve": STEP_MAPPING["BRAS_DROIT_LEVE"],
-    "deux_bras_leves": STEP_MAPPING["DEUX_BRAS_LEVES"],
-}
-
 
 class GameManagerNode(Node):
     MAX_STEPS = 4
@@ -68,16 +56,6 @@ class GameManagerNode(Node):
 
     def __init__(self):
         super().__init__('game_manager_node')
-
-        # Paramètres chargés dynamiquement au démarrage de chaque session
-        self.settings_path = (
-            Path(__file__).resolve().parent / "../../../WebPHP/data/effective_game_settings.json"
-        ).resolve()
-        self.max_steps = self.MAX_STEPS
-        self.first_round_time = self.INPUT_BASE_TIME_SECONDS
-        self.time_added_per_round = self.INPUT_EXTRA_TIME_PER_STEP_SECONDS
-        self._weighted_move_ids = list(range(1, MAX_STEP_ID + 1))
-        self._move_weights = [1.0] * MAX_STEP_ID
 
         # attrib related to sequence
         self.sequence = []
@@ -168,76 +146,6 @@ class GameManagerNode(Node):
 
         self.get_logger().info('Game manager ready. Call /game/start or wave right hand (SALUT_MAIN_DROITE).')
 
-    def load_game_settings(self):
-        """Charge et actualise les paramètres de jeu depuis effective_game_settings.json."""
-        total_steps = self.MAX_STEPS
-        first_round_time = self.INPUT_BASE_TIME_SECONDS
-        time_added_per_round = self.INPUT_EXTRA_TIME_PER_STEP_SECONDS
-        weighted_ids = list(range(1, MAX_STEP_ID + 1))
-        weights = [1.0] * MAX_STEP_ID
-
-        try:
-            with self.settings_path.open("r", encoding="utf-8") as f:
-                data = json.load(f)
-
-            if isinstance(data.get("total_steps"), int) and data["total_steps"] > 0:
-                total_steps = data["total_steps"]
-
-            if isinstance(data.get("first_round_time"), (int, float)) and data["first_round_time"] > 0:
-                first_round_time = float(data["first_round_time"])
-
-            if isinstance(data.get("time_added_per_round"), (int, float)) and data["time_added_per_round"] >= 0:
-                time_added_per_round = float(data["time_added_per_round"])
-
-            movements = data.get("movements", {})
-            parsed_ids = []
-            parsed_weights = []
-
-            if isinstance(movements, dict):
-                for raw_name, raw_weight in movements.items():
-                    key = str(raw_name).strip().lower()
-                    step_id = JSON_MOVEMENT_TO_STEP_ID.get(key)
-                    if step_id is None:
-                        self.get_logger().warn(f"Mouvement inconnu dans les paramètres JSON : '{raw_name}'")
-                        continue
-                    try:
-                        w = float(raw_weight)
-                    except (TypeError, ValueError):
-                        w = 0.0
-                    if w > 0.0:
-                        parsed_ids.append(step_id)
-                        parsed_weights.append(w)
-
-            if parsed_ids:
-                weighted_ids = parsed_ids
-                weights = parsed_weights
-            else:
-                self.get_logger().warn(
-                    "Aucun mouvement avec un poids > 0 dans effective_game_settings.json ; "
-                    "conservation de tous les mouvements actifs par défaut."
-                )
-
-            self.get_logger().info(
-                f"Paramètres chargés ({self.settings_path}) : "
-                f"total_steps={total_steps}, first_round_time={first_round_time}s, "
-                f"time_added_per_round={time_added_per_round}s, mouvements={list(zip(weighted_ids, weights))}"
-            )
-
-        except FileNotFoundError:
-            self.get_logger().warn(
-                f"Fichier de configuration introuvable ({self.settings_path}). Utilisation des valeurs par défaut."
-            )
-        except (OSError, json.JSONDecodeError) as exc:
-            self.get_logger().error(
-                f"Erreur lors de la lecture de {self.settings_path} : {exc}. Utilisation des valeurs par défaut."
-            )
-
-        self.max_steps = total_steps
-        self.first_round_time = first_round_time
-        self.time_added_per_round = time_added_per_round
-        self._weighted_move_ids = weighted_ids
-        self._move_weights = weights
-
     def _elapsed_input_s(self):
         if self.input_start_time is None:
             return None
@@ -308,7 +216,6 @@ class GameManagerNode(Node):
 
     # Start or restart the game after the start gesture is detected.
     def start_game(self):
-        self.load_game_settings()
         self.sequence = []
         self.replay_count = 0
         self.game_running = True
@@ -564,7 +471,7 @@ class GameManagerNode(Node):
 
         self.get_logger().info('Correct sequence!')
 
-        if len(self.sequence) >= self.max_steps:
+        if len(self.sequence) >= self.MAX_STEPS:
             self.game_running = False
             self.waiting_for_input = False
             self.playing_sequence = False
@@ -572,7 +479,7 @@ class GameManagerNode(Node):
             self.ready_publisher.publish(Bool(data=False))
             self.set_game_state(STATE_GAME_OFF)
             self.publish_stat('game_finished', completed_rounds=len(self.sequence))
-            self.get_logger().info(f"Game finished: {self.max_steps} rounds completed!")
+            self.get_logger().info(f"Game finished: {self.MAX_STEPS} rounds completed!")
             return
 
         self.add_move()  # only after right answer.
@@ -633,8 +540,8 @@ class GameManagerNode(Node):
         self.input_start_time = self.get_clock().now()
         self.input_elapsed_seconds = 0.0
         self.input_time_limit_seconds = (
-            self.first_round_time
-            + (len(self.sequence) - 1) * self.time_added_per_round
+            self.INPUT_BASE_TIME_SECONDS
+            + (len(self.sequence) - 1) * self.INPUT_EXTRA_TIME_PER_STEP_SECONDS
         )
         self.ready_publisher.publish(Bool(data=True))
         self.set_game_state(STATE_INPUT_WAIT)
@@ -651,7 +558,7 @@ class GameManagerNode(Node):
         self.command_publisher.publish(command)
 
     def get_step(self):
-        return random.choices(self._weighted_move_ids, weights=self._move_weights, k=1)[0]
+        return random.randint(1, MAX_STEP_ID)
 
 
 def main(args=None):

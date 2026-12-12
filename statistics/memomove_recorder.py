@@ -27,7 +27,10 @@ class MemoMoveRecorder(Node):
         self.target_topics = {
             "/vision/detected_motion": "detected_motion.jsonl",
             "/vision/pose_keypoints": "pose_keypoints.jsonl",
+            "/game/stats": "game_stats.jsonl",
         }
+        self.game_stats_topic = "/game/stats"
+        self.recording_enabled = False
 
         # Création d'un dossier horodaté par session de jeu
         session_name = datetime.now().strftime("session_%Y%m%d_%H%M%S")
@@ -47,7 +50,7 @@ class MemoMoveRecorder(Node):
         self.get_logger().info(f"Enregistrement prêt dans : {self.output_dir}")
         self.get_logger().info("En attente de détection des topics...")
 
-        # Découverte dynamique des types de messages (1 Hz jusqu'à trouver les deux)
+        # Découverte dynamique des topics de données et de contrôle.
         self.discovery_timer = self.create_timer(1.0, self._discover_and_subscribe)
 
     def _get_matching_qos(self, topic_name: str) -> QoSProfile:
@@ -75,11 +78,16 @@ class MemoMoveRecorder(Node):
                 try:
                     msg_cls = get_message(msg_type_str)
                     qos = self._get_matching_qos(topic)
+                    callback = (
+                        self._game_stats_callback
+                        if topic == self.game_stats_topic
+                        else lambda msg, t=topic: self._record_callback(t, msg)
+                    )
 
                     sub = self.create_subscription(
                         msg_cls,
                         topic,
-                        lambda msg, t=topic: self._record_callback(t, msg),
+                        callback,
                         qos,
                     )
                     self.active_subs[topic] = sub
@@ -88,10 +96,35 @@ class MemoMoveRecorder(Node):
                     self.get_logger().error(f"Erreur d'abonnement sur {topic}: {e}")
 
         if len(self.active_subs) == len(self.target_topics):
-            self.get_logger().info("Tous les topics sont actifs. Enregistrement en cours...")
+            self.get_logger().info("Topics de données et /game/stats actifs.")
             self.discovery_timer.cancel()
 
+    def _game_stats_callback(self, msg):
+        """N'active la capture que pendant la réponse du joueur."""
+        was_recording = self.recording_enabled
+        terminal_events = {"round_result", "input_timeout", "game_over", "game_finished"}
+        self.recording_enabled = (
+            msg.game_running
+            and msg.game_state == msg.STATE_INPUT_WAIT
+            and msg.event not in terminal_events
+        )
+
+        if self.recording_enabled and not was_recording:
+            self.get_logger().info(
+                f"Capture activée : tour joueur (manche {msg.round})."
+            )
+        elif was_recording and not self.recording_enabled:
+            self.get_logger().info("Capture suspendue : le joueur n'est plus en phase de réponse.")
+
+        # Le résultat de manche appartient à la réponse qui vient de se terminer.
+        # On le conserve pour que le processeur puisse mesurer la réussite réelle.
+        if self.recording_enabled or msg.event == "round_result":
+            self._record_callback(self.game_stats_topic, msg)
+
     def _record_callback(self, topic: str, msg):
+        if not self.recording_enabled:
+            return
+
         now_unix = time.time()
         elapsed = round(time.monotonic() - self.start_monotonic, 4)
 

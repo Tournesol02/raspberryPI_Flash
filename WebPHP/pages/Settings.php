@@ -6,7 +6,16 @@ function getGameSettingsFromPost(): array
     $step_number = (int) ($_POST["total_steps"] ?? 0);
     $first_round_time = (int) ($_POST["first_round_time"] ?? 5);
     $time_added_per_round = (int) ($_POST["time_added_per_round"] ?? 2);
-    $movements = $_POST["movements"] ?? [];
+    $movementNames = [
+        "pas_gauche", "pas_droite", "pas_avant", "pas_arriere",
+        "bras_gauche_leve", "bras_droit_leve", "deux_bras_leves",
+    ];
+    $postedMovements = $_POST["movements"] ?? [];
+    $movements = [];
+    foreach ($movementNames as $movement) {
+        $value = filter_var($postedMovements[$movement] ?? 5, FILTER_VALIDATE_INT);
+        $movements[$movement] = $value === false ? 5 : max(0, min(10, $value));
+    }
 
     $settings = [
         "total_steps" => $step_number,
@@ -14,9 +23,7 @@ function getGameSettingsFromPost(): array
         "time_added_per_round" => $time_added_per_round,
     ];
 
-    if ($movements !== []) {
-        $settings["movements"] = $movements;
-    }
+    $settings["movements"] = $movements;
 
     return $settings;
 }
@@ -47,7 +54,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             $ask_for_name = true;
         } else {
             $settings = getGameSettingsFromPost();
-            $movements = $settings["movements"] ?? [];
+            $movements = $settings["movements"];
             $db = new SQLite3(dirname(__DIR__) . "/data/users.db");
 
             // Vérifie que cet utilisateur n'a pas déjà un paramétrage portant ce nom.
@@ -109,7 +116,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                         foreach ($movementColumns as $movement) {
                             $statement->bindValue(
                                 ":" . $movement,
-                                in_array($movement, $movements, true) ? 1 : 0,
+                                $movements[$movement],
                                 SQLITE3_INTEGER
                             );
                         }
@@ -320,14 +327,15 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             cursor: pointer;
         }
 
-        input[type="checkbox"] {
-            /* Fixe la largeur de chaque case à cocher. */
-            width: 18px;
-            /* Fixe la hauteur de chaque case à cocher. */
-            height: 18px;
-            /* Supprime la marge native autour des cases. */
-            margin: 0;
-            /* Colore la coche en violet lorsqu'elle est activée. */
+        fieldset label {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 8px 12px;
+        }
+
+        input[type="range"] {
+            grid-column: 1 / -1;
+            width: 100%;
             accent-color: #4f46e5;
         }
 
@@ -433,13 +441,24 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             <fieldset>
                 <legend>Mouvements autorisés dans la séquence</legend>
 
-                <label for="movement_left"><input type="checkbox" id="movement_left" name="movements[]" value="pas_gauche" <?= $_SERVER["REQUEST_METHOD"] !== "POST" || in_array("pas_gauche", $_POST["movements"] ?? [], true) ? "checked" : "" ?>> Pas à gauche</label>
-                <label for="movement_right"><input type="checkbox" id="movement_right" name="movements[]" value="pas_droite" <?= $_SERVER["REQUEST_METHOD"] !== "POST" || in_array("pas_droite", $_POST["movements"] ?? [], true) ? "checked" : "" ?>> Pas à droite</label>
-                <label for="movement_forward"><input type="checkbox" id="movement_forward" name="movements[]" value="pas_avant" <?= $_SERVER["REQUEST_METHOD"] !== "POST" || in_array("pas_avant", $_POST["movements"] ?? [], true) ? "checked" : "" ?>> Pas en avant</label>
-                <label for="movement_backward"><input type="checkbox" id="movement_backward" name="movements[]" value="pas_arriere" <?= $_SERVER["REQUEST_METHOD"] !== "POST" || in_array("pas_arriere", $_POST["movements"] ?? [], true) ? "checked" : "" ?>> Pas en arrière</label>
-                <label for="movement_left_arm"><input type="checkbox" id="movement_left_arm" name="movements[]" value="bras_gauche_leve" <?= $_SERVER["REQUEST_METHOD"] !== "POST" || in_array("bras_gauche_leve", $_POST["movements"] ?? [], true) ? "checked" : "" ?>> Bras gauche levé</label>
-                <label for="movement_right_arm"><input type="checkbox" id="movement_right_arm" name="movements[]" value="bras_droit_leve" <?= $_SERVER["REQUEST_METHOD"] !== "POST" || in_array("bras_droit_leve", $_POST["movements"] ?? [], true) ? "checked" : "" ?>> Bras droit levé</label>
-                <label for="movement_both_arms"><input type="checkbox" id="movement_both_arms" name="movements[]" value="deux_bras_leves" <?= $_SERVER["REQUEST_METHOD"] !== "POST" || in_array("deux_bras_leves", $_POST["movements"] ?? [], true) ? "checked" : "" ?>> Deux bras levés</label>
+                <?php
+                $movementLabels = [
+                    "pas_gauche" => "Pas à gauche", "pas_droite" => "Pas à droite",
+                    "pas_avant" => "Pas en avant", "pas_arriere" => "Pas en arrière",
+                    "bras_gauche_leve" => "Bras gauche levé", "bras_droit_leve" => "Bras droit levé",
+                    "deux_bras_leves" => "Deux bras levés",
+                ];
+                foreach ($movementLabels as $movement => $label):
+                    $value = $_SERVER["REQUEST_METHOD"] === "POST"
+                        ? ($_POST["movements"][$movement] ?? 5)
+                        : 5;
+                ?>
+                    <label for="movement_<?= htmlspecialchars($movement, ENT_QUOTES, "UTF-8") ?>">
+                        <span><?= htmlspecialchars($label, ENT_QUOTES, "UTF-8") ?></span>
+                        <output><?= (int) $value ?></output>
+                        <input type="range" id="movement_<?= htmlspecialchars($movement, ENT_QUOTES, "UTF-8") ?>" name="movements[<?= htmlspecialchars($movement, ENT_QUOTES, "UTF-8") ?>]" min="0" max="10" step="1" value="<?= (int) $value ?>" oninput="this.previousElementSibling.value = this.value">
+                    </label>
+                <?php endforeach; ?>
             </fieldset>
 
             <div class="field">

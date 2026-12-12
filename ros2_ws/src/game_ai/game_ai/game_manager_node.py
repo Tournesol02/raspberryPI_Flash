@@ -51,8 +51,8 @@ class GameManagerNode(Node):
 
     # --- PARAMÈTRES DE SÉVÉRITÉ ---
     MIN_CONFIDENCE = 0.70            # Seuil minimal de confiance IA
-    MOVE_VOTE_WINDOW = 5             # Fenêtre d'environ 0,5 s à 10 Hz
-    REQUIRED_MOVE_VOTES = 3          # Tolère jusqu'à deux frames instables
+    MOVE_VOTE_WINDOW = 3             # Fenêtre d'environ 0,5 s à 10 Hz
+    REQUIRED_MOVE_VOTES = 1          # Tolère jusqu'à deux frames instables
 
     def __init__(self):
         super().__init__('game_manager_node')

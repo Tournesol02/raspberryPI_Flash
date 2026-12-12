@@ -57,6 +57,9 @@ class GameManagerNode(Node):
     def __init__(self):
         super().__init__('game_manager_node')
 
+        #mes ajouts moi
+        self.waiting_for_neutral = False
+
         # attrib related to sequence
         self.sequence = []
         self.performed_sequence = []
@@ -242,6 +245,7 @@ class GameManagerNode(Node):
 
     # start to play a new sequence
     def begin_playback(self):
+        self.waiting_for_neutral = False #moi
         self.waiting_for_input = False
         self.playing_sequence = True
         self.performed_sequence = []
@@ -291,6 +295,7 @@ class GameManagerNode(Node):
                 if field in STEP_MAPPING:
                     current_move = STEP_MAPPING[field]
                     break
+
         if self.game_running:
             self.get_logger().info(
                 f"[AI] wait={self.waiting_for_input} person={message.person_detected} "
@@ -298,6 +303,7 @@ class GameManagerNode(Node):
                 f"dyn={message.dynamic_event} move={current_move if self.waiting_for_input else 'N/A'} "
                 f"cnt={self.candidate_count}"
             )
+
         # Démarrage ou relance après GAME OVER via le geste de salut
         if (
             message.person_detected
@@ -312,14 +318,22 @@ class GameManagerNode(Node):
         if not (self.game_running and self.waiting_for_input):
             return
 
-        # Le neutre réinitialise les votes, sans bloquer le geste suivant.
+        is_neutral = (
+            message.person_detected
+            and message.posture == 'NEUTRE'
+            and message.walk == 'IMMOBILE'
+            and message.dynamic_event == ''
+        )
+
+        if self.waiting_for_neutral:
+            if is_neutral:
+                self.waiting_for_neutral = False
+                self.candidate_move = None
+                self.candidate_count = 0
+                self.candidate_frames = []
+            return
+
         if current_move is None:
-            is_neutral = (
-                message.person_detected
-                and message.posture == 'NEUTRE'
-                and message.walk == 'IMMOBILE'
-                and message.dynamic_event == ''
-            )
             if is_neutral:
                 self.candidate_move = None
                 self.candidate_count = 0
@@ -344,6 +358,7 @@ class GameManagerNode(Node):
             self.played_moves.append(confirmed_move)
             self.performed_sequence.append(confirmed_move)
             self.index_of_expected += 1
+            self.waiting_for_neutral = True #moi
             self.candidate_move = None
             self.candidate_count = 0
             self.candidate_frames = []

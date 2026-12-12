@@ -19,9 +19,17 @@ if (($_SESSION["logged_in"] ?? false) !== true) {
             display: flex;
             flex-direction: column;
             padding: 24px;
-            background: linear-gradient(135deg, #dbeafe, #ede9fe);
+            background: linear-gradient(rgba(255, 255, 255, 0.60), rgba(255, 255, 255, 0.60)), url("/pages/assets/bgimg.png") center / cover no-repeat fixed;
             color: #172554;
             font-family: system-ui, sans-serif;
+        }
+
+        .main-container {
+            margin: auto;
+            padding: 24px 32px;
+            border-radius: 16px;
+            background: rgba(255, 255, 255, 0.8);
+            text-align: center;
         }
 
         .top-bar {
@@ -69,7 +77,7 @@ if (($_SESSION["logged_in"] ?? false) !== true) {
     </header>
 
     <main class="main-container">
-        
+        <h1>Bienvenue, <?= htmlspecialchars($_SESSION["username"] ?? "utilisateur", ENT_QUOTES, "UTF-8") ?></h1>
     </main>
 
 </body>

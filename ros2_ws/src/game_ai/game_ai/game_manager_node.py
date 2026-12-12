@@ -32,9 +32,6 @@ STATE_GAME_FAILURE = 4
 
 MAX_STEP_ID = 7
 
-MOVE_MARCHE_AVANT = 1
-MOVE_MARCHE_ARRIERE = 2
-
 STEP_MAPPING = {
     "MARCHE_AVANT": 1,
     "MARCHE_ARRIERE": 2,
@@ -54,9 +51,8 @@ class GameManagerNode(Node):
 
     # --- PARAMÈTRES DE SÉVÉRITÉ ---
     MIN_CONFIDENCE = 0.70            # Seuil minimal de confiance IA
-    MOVE_VOTE_WINDOW = 5             # Fenêtre d'environ 0,5 s à 10 Hz
-    REQUIRED_MOVE_VOTES = 3          # Tolère jusqu'à deux frames instables
-    REQUIRE_PAIRED_WALK_MOVES = True # Reculer <=> avancer puis reculer, Avancer <=> reculer puis avancer
+    MOVE_VOTE_WINDOW = 3             # Fenêtre d'environ 0,5 s à 10 Hz
+    REQUIRED_MOVE_VOTES = 1          # Tolère jusqu'à deux frames instables
 
     def __init__(self):
         super().__init__('game_manager_node')
@@ -87,12 +83,10 @@ class GameManagerNode(Node):
         self._pending_result_correct = False
         self._pending_result_input = []
 
-        # filtres de détection (sans retour au neutre obligatoire)
+        # filtres de détection
         self.candidate_move = None
         self.candidate_count = 0
         self.candidate_frames = []
-        self.recent_moves = []           # Historique des derniers gestes confirmés
-        self.last_confirmed_move = None  # Évite de valider deux fois le même geste sans geste intermédiaire
 
         # Publish current sequence: [1], [1, 4], [1, 4, 2], ...
         self.sequence_publisher = self.create_publisher(
@@ -260,8 +254,6 @@ class GameManagerNode(Node):
         self.candidate_move = None
         self.candidate_count = 0
         self.candidate_frames = []
-        self.recent_moves = []
-        self.last_confirmed_move = None
 
         self.ready_publisher.publish(Bool(data=False))
         self.set_game_state(STATE_SEQUENCE_PLAYING)
@@ -286,36 +278,6 @@ class GameManagerNode(Node):
             self.autonomous_ack = True
             self.get_logger().info('Ack received from autonomous')
 
-    def _is_pair_satisfied(self, move):
-        """Vérifie les paires ordonnées pour avancer (1) et reculer (2)."""
-        if not self.REQUIRE_PAIRED_WALK_MOVES:
-            return True
-
-        # Pour valider MARCHE_ARRIERE (2), il faut avoir vu MARCHE_AVANT (1) juste avant.
-        if move == MOVE_MARCHE_ARRIERE:
-            return len(self.recent_moves) >= 1 and self.recent_moves[-1] == MOVE_MARCHE_AVANT
-
-        # Pour valider MARCHE_AVANT (1), il faut avoir vu MARCHE_ARRIERE (2) juste avant.
-        if move == MOVE_MARCHE_AVANT:
-            return len(self.recent_moves) >= 1 and self.recent_moves[-1] == MOVE_MARCHE_ARRIERE
-
-        return True
-
-    def _try_register_move_event(self, move):
-        """Enregistre un geste/événement confirmé et vérifie s'il valide l'étape attendue."""
-        self.recent_moves.append(move)
-        self.recent_moves = self.recent_moves[-10:]
-
-        # Exige qu'un autre geste/événement apparaisse avant de valider 2 fois le même mouvement.
-        if move == self.last_confirmed_move:
-            self.get_logger().info(
-                f'Mouvement {move} identique au précédent : faites un autre geste avant de le répéter.'
-            )
-            return False
-
-        self.last_confirmed_move = move
-        return True
-
     def get_ai_prediction(self, message):
         current_move = None
         if (
@@ -329,15 +291,13 @@ class GameManagerNode(Node):
                 if field in STEP_MAPPING:
                     current_move = STEP_MAPPING[field]
                     break
-
         if self.game_running:
             self.get_logger().info(
                 f"[AI] wait={self.waiting_for_input} person={message.person_detected} "
                 f"conf={message.confidence:.2f} walk={message.walk} post={message.posture} "
                 f"dyn={message.dynamic_event} move={current_move if self.waiting_for_input else 'N/A'} "
-                f"cnt={self.candidate_count} last={self.last_confirmed_move}"
+                f"cnt={self.candidate_count}"
             )
-
         # Démarrage ou relance après GAME OVER via le geste de salut
         if (
             message.person_detected
@@ -352,11 +312,18 @@ class GameManagerNode(Node):
         if not (self.game_running and self.waiting_for_input):
             return
 
-        # Si un autre événement dynamique non mappé apparaît (ex: rotation), il peut servir
-        # de geste intermédiaire pour débloquer une répétition du même mouvement.
+        # Le neutre réinitialise les votes, sans bloquer le geste suivant.
         if current_move is None:
-            if message.person_detected and message.dynamic_event:
-                self.last_confirmed_move = f"dyn:{message.dynamic_event}"
+            is_neutral = (
+                message.person_detected
+                and message.posture == 'NEUTRE'
+                and message.walk == 'IMMOBILE'
+                and message.dynamic_event == ''
+            )
+            if is_neutral:
+                self.candidate_move = None
+                self.candidate_count = 0
+                self.candidate_frames = []
             return
 
         # Vote temporel : quelques prédictions manquées ne coupent pas le geste.
@@ -367,22 +334,19 @@ class GameManagerNode(Node):
 
         # Valide le mouvement s'il apparaît dans la majorité des dernières frames.
         if self.candidate_count >= self.REQUIRED_MOVE_VOTES:
-            confirmed = current_move
-            self.candidate_move = None
-            self.candidate_count = 0
-            self.candidate_frames = []
-
-            if self._try_register_move_event(confirmed):
-                self.evaluate_confirmed_move(confirmed, float(message.confidence))
+            self.evaluate_confirmed_move(current_move, float(message.confidence))
 
     def evaluate_confirmed_move(self, confirmed_move, confidence=None):
         expected_move = self.sequence[self.index_of_expected]
         elapsed_s = self._elapsed_input_s()
 
-        if confirmed_move == expected_move and self._is_pair_satisfied(confirmed_move):
+        if confirmed_move == expected_move:
             self.played_moves.append(confirmed_move)
             self.performed_sequence.append(confirmed_move)
             self.index_of_expected += 1
+            self.candidate_move = None
+            self.candidate_count = 0
+            self.candidate_frames = []
             self.get_logger().info(
                 f'Mouvement {confirmed_move} validé ({self.index_of_expected}/{len(self.sequence)})'
             )
@@ -398,14 +362,8 @@ class GameManagerNode(Node):
                 self.input_start_time = None
                 self.verify_player_sequence()
         else:
-            reason = (
-                'pair_not_satisfied'
-                if confirmed_move == expected_move
-                else 'wrong_move'
-            )
             self.get_logger().warn(
-                f'Mouvement non validé ({reason}) : {confirmed_move} '
-                f'(attendu : {expected_move}, récents : {self.recent_moves})'
+                f'Mauvais mouvement détecté : {confirmed_move} (attendu : {expected_move})'
             )
             self.publish_stat(
                 'move_wrong',
@@ -413,8 +371,11 @@ class GameManagerNode(Node):
                 detected_move=confirmed_move,
                 confidence=confidence,
                 reaction_time_s=elapsed_s,
-                reason=reason,
             )
+            # Le joueur peut réessayer avant la fin du délai.
+            self.candidate_move = None
+            self.candidate_count = 0
+            self.candidate_frames = []
 
     # check if player succeed to perform the whole step
     def check_success(self):

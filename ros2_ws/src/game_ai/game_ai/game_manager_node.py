@@ -18,6 +18,7 @@
 """"ros2 topic pub --once /autonomous_command  interfaces/msg/AutonomousCommand "{movetype: 1, movement_done: false}" """
 import json
 import random
+from pathlib import Path
 
 import rclpy
 from rclpy.node import Node
@@ -147,6 +148,20 @@ class GameManagerNode(Node):
 
         self.get_logger().info('Game manager ready. Call /game/start or wave right hand (SALUT_MAIN_DROITE).')
 
+        #For logging data:
+        self.wanted_file = Path.home() / 'game_sequence_wanted.txt'
+        self.done_file = Path.home() / 'game_sequence_done.txt'
+
+    #Functions to write in the sequence sent file and the sequence seen file
+    def save_wanted_sequence(self):
+        with open(self.wanted_file, 'a') as f:
+            f.write(' '.join(map(str, self.sequence)) + '\n')
+    def save_done_sequence(self):
+        with open(self.done_file, 'a') as f:
+            f.write(' '.join(map(str, self.played_moves)) + '\n')
+        
+        
+        
     def _elapsed_input_s(self):
         if self.input_start_time is None:
             return None
@@ -211,6 +226,7 @@ class GameManagerNode(Node):
         message = Int32MultiArray()
         message.data = self.sequence.copy()
         self.sequence_publisher.publish(message)
+        self.save_wanted_sequence() #Logging the data to the wanted movement file
 
         self.get_logger().info(
             f'Round {len(self.sequence)} - sequence: {self.sequence}'
@@ -381,6 +397,7 @@ class GameManagerNode(Node):
     def verify_player_sequence(self):
         self.waiting_for_input = False
         correct = self.check_success()
+        self.save_done_sequence() #Logging if the movement is good or not in the movement done file
         self.publish_stat(
             'round_result',
             correct=correct,
@@ -402,6 +419,10 @@ class GameManagerNode(Node):
         self.waiting_for_input = False
         player_input = list(message.data)
         correct = player_input == self.sequence
+        #Write the movement done to the file
+        with open(self.done_file, 'a') as f:
+            f.write(' '.join(map(str, player_input)) + '\n')
+
         self.publish_stat(
             'round_result',
             source='player_input_topic',

@@ -87,8 +87,6 @@ class GameManagerNode(Node):
         self.candidate_move = None
         self.candidate_count = 0
         self.candidate_frames = []
-        self.must_return_to_neutral = False
-        self.last_confirmed_move = None
 
         # Publish current sequence: [1], [1, 4], [1, 4, 2], ...
         self.sequence_publisher = self.create_publisher(
@@ -256,8 +254,6 @@ class GameManagerNode(Node):
         self.candidate_move = None
         self.candidate_count = 0
         self.candidate_frames = []
-        self.must_return_to_neutral = False
-        self.last_confirmed_move = None
 
         self.ready_publisher.publish(Bool(data=False))
         self.set_game_state(STATE_SEQUENCE_PLAYING)
@@ -282,36 +278,19 @@ class GameManagerNode(Node):
             self.autonomous_ack = True
             self.get_logger().info('Ack received from autonomous')
 
-    def extract_clean_move(self, message):
-        """Extrait un mouvement unique et fiable depuis le message IA."""
-        if not message.person_detected or message.confidence < self.MIN_CONFIDENCE:
-            return None
-
-        is_neutral = (
-            message.posture == 'NEUTRE'
-            and message.walk == 'IMMOBILE'
-            and message.dynamic_event == ''
-        )
-        if is_neutral:
-            return 'NEUTRAL'
-
-        detected = []
-        for field in (message.dynamic_event, message.walk, message.posture):
-            if field in STEP_MAPPING:
-                detected.append(STEP_MAPPING[field])
-
-        unique_moves = set(detected)
-        if len(unique_moves) != 1:
-            return None
-
-        return unique_moves.pop()
-
     def get_ai_prediction(self, message):
-        current_move = (
-            self.extract_clean_move(message)
-            if self.game_running and self.waiting_for_input
-            else None
-        )
+        current_move = None
+        if (
+            self.game_running
+            and self.waiting_for_input
+            and message.person_detected
+            and message.confidence >= self.MIN_CONFIDENCE
+        ):
+            # Priorité à l'événement dynamique, puis à la marche et à la posture.
+            for field in (message.dynamic_event, message.walk, message.posture):
+                if field in STEP_MAPPING:
+                    current_move = STEP_MAPPING[field]
+                    break
         if self.game_running:
             self.get_logger().info(
                 f"[AI] wait={self.waiting_for_input} person={message.person_detected} "
@@ -333,29 +312,18 @@ class GameManagerNode(Node):
         if not (self.game_running and self.waiting_for_input):
             return
 
-        # Une frame bruitée ou ambiguë ne compte pas comme un vote.
+        # Le neutre réinitialise les votes, sans bloquer le geste suivant.
         if current_move is None:
-            return
-
-        # Attente du retour au neutre entre deux mouvements
-        if self.must_return_to_neutral:
-            if current_move == 'NEUTRAL':
-                self.must_return_to_neutral = False
+            is_neutral = (
+                message.person_detected
+                and message.posture == 'NEUTRE'
+                and message.walk == 'IMMOBILE'
+                and message.dynamic_event == ''
+            )
+            if is_neutral:
                 self.candidate_move = None
                 self.candidate_count = 0
                 self.candidate_frames = []
-                self.get_logger().info('Position neutre détectée, prêt pour le mouvement suivant.')
-                return
-            # Si l'IA manque le neutre, un autre geste stable réarme la détection.
-            # Le même geste doit toujours être relâché pour ne pas compter deux fois.
-            if current_move == self.last_confirmed_move:
-                return
-            self.must_return_to_neutral = False
-
-        if current_move == 'NEUTRAL':
-            self.candidate_move = None
-            self.candidate_count = 0
-            self.candidate_frames = []
             return
 
         # Vote temporel : quelques prédictions manquées ne coupent pas le geste.
@@ -376,8 +344,6 @@ class GameManagerNode(Node):
             self.played_moves.append(confirmed_move)
             self.performed_sequence.append(confirmed_move)
             self.index_of_expected += 1
-            self.must_return_to_neutral = True  # Oblige à relâcher le geste
-            self.last_confirmed_move = confirmed_move
             self.candidate_move = None
             self.candidate_count = 0
             self.candidate_frames = []
@@ -406,10 +372,7 @@ class GameManagerNode(Node):
                 confidence=confidence,
                 reaction_time_s=elapsed_s,
             )
-            # Une détection erronée ne termine pas le tour : le joueur peut
-            # revenir au neutre puis refaire le mouvement attendu avant le délai.
-            self.must_return_to_neutral = True
-            self.last_confirmed_move = confirmed_move
+            # Le joueur peut réessayer avant la fin du délai.
             self.candidate_move = None
             self.candidate_count = 0
             self.candidate_frames = []

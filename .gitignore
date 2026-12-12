@@ -9,3 +9,6 @@
 
 # IDE
 .vscode/
+
+# DATA web
+WebPHP/data/*

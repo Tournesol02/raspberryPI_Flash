@@ -69,10 +69,11 @@ class GameManagerNode(Node):
     def __init__(self):
         super().__init__('game_manager_node')
 
-        # Paramètres chargés dynamiquement au démarrage de chaque session
+        """Paramètres chargés dynamiquement au démarrage de chaque session
         self.settings_path = (
             Path(__file__).resolve().parent / "../../../WebPHP/data/effective_game_settings.json"
-        ).resolve()
+        ).resolve()"""
+        self.settings_path = self._resolve_settings_path()
         self.max_steps = self.MAX_STEPS
         self.first_round_time = self.INPUT_BASE_TIME_SECONDS
         self.time_added_per_round = self.INPUT_EXTRA_TIME_PER_STEP_SECONDS
@@ -652,6 +653,24 @@ class GameManagerNode(Node):
 
     def get_step(self):
         return random.choices(self._weighted_move_ids, weights=self._move_weights, k=1)[0]
+
+    def _resolve_settings_path(self) -> Path:
+        """Trouve WebPHP/data/effective_game_settings.json quel que soit le chemin d'exécution (src/ ou install/)."""
+        relative_target = Path("WebPHP") / "data" / "effective_game_settings.json"
+
+        # 1. Remonte les dossiers parents à partir de l'emplacement du script pour trouver raspberryPI_Flash/WebPHP
+        for parent in Path(__file__).resolve().parents:
+            candidate = parent / relative_target
+            if candidate.is_file():
+                return candidate
+
+        # 2. Secours : cherche sous le dossier personnel de l'utilisateur
+        for candidate in Path.home().rglob("effective_game_settings.json"):
+            if candidate.parent.name == "data" and candidate.parent.parent.name == "WebPHP":
+                return candidate
+
+        # 3. Chemin par défaut attendu
+        return Path.home() / "5A" / "Memomove" / "raspberryPI_Flash" / relative_target
 
 
 def main(args=None):

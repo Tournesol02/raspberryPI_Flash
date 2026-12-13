@@ -26,6 +26,8 @@ from std_msgs.msg import Bool, Int32MultiArray, Int32
 from std_srvs.srv import Trigger
 from interfaces.msg import AutonomousCommand, DetectedMotion, GameStats
 
+print("\n" + "#" * 80 + "\n### C'EST BIEN CE GAME_MANAGER_NODE.PY QUI SE LANCE ###\n" + "#" * 80 + "\n", flush=True)
+
 STATE_GAME_OFF = 0
 STATE_SEQUENCE_PLAYING = 1
 STATE_INPUT_WAIT = 2

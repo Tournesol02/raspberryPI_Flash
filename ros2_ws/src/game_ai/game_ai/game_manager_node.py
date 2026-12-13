@@ -46,6 +46,19 @@ STEP_MAPPING = {
     "DEUX_BRAS_LEVES": 7,
 }
 
+# Mouvement opposé attendu en phase 2 pour "fermer" un pas/mouvement.
+# Pour les bras (5, 6, 7), on autorise l'opposé s'il existe ou n'importe quel autre mouvement de STEP_MAPPING
+# afin de rester tolérant si la caméra détecte un retour différent.
+OPPOSITE_MOVE = {
+    1: 2,  # MARCHE_AVANT -> MARCHE_ARRIERE
+    2: 1,  # MARCHE_ARRIERE -> MARCHE_AVANT
+    3: 4,  # PAS_DROIT -> PAS_GAUCHE
+    4: 3,  # PAS_GAUCHE -> PAS_DROIT
+    5: 6,  # BRAS_GAUCHE_LEVE -> BRAS_DROIT_LEVE (ou autre mouvement != 5)
+    6: 5,  # BRAS_DROIT_LEVE -> BRAS_GAUCHE_LEVE (ou autre mouvement != 6)
+    7: 1,  # DEUX_BRAS_LEVES -> autre mouvement != 7
+}
+
 JSON_MOVEMENT_TO_STEP_ID = {
     "pas_avant": STEP_MAPPING["MARCHE_AVANT"],
     "pas_arriere": STEP_MAPPING["MARCHE_ARRIERE"],
@@ -63,18 +76,15 @@ class GameManagerNode(Node):
     INPUT_BASE_TIME_SECONDS = 5.0
     INPUT_EXTRA_TIME_PER_STEP_SECONDS = 2.0
 
-    # --- PARAMÈTRES DE SÉVÉRITÉ ---
-    MIN_CONFIDENCE = 0.70            # Seuil minimal de confiance IA
-    MOVE_VOTE_WINDOW = 3             # Fenêtre d'environ 0,5 s à 10 Hz
-    REQUIRED_MOVE_VOTES = 1          # Tolère jusqu'à deux frames instables
+    # --- PARAMÈTRES DE SÉVÉRITÉ (TOLÉRANCE ASSOUPLIE POUR TEST) ---
+    MIN_CONFIDENCE = 0.60            # Seuil minimal de confiance IA
+    MOVE_VOTE_WINDOW = 4             # Fenêtre glissante sur les dernières prédictions
+    REQUIRED_PHASE1_VOTES = 1        # Votes requis pour détecter le début du mouvement
+    REQUIRED_PHASE2_VOTES = 1        # Votes requis pour détecter le mouvement de fermeture/retour
 
     def __init__(self):
         super().__init__('game_manager_node')
 
-        """Paramètres chargés dynamiquement au démarrage de chaque session
-        self.settings_path = (
-            Path(__file__).resolve().parent / "../../../WebPHP/data/effective_game_settings.json"
-        ).resolve()"""
         self.settings_path = self._resolve_settings_path()
         self.max_steps = self.MAX_STEPS
         self.first_round_time = self.INPUT_BASE_TIME_SECONDS
@@ -108,7 +118,8 @@ class GameManagerNode(Node):
         self._pending_result_correct = False
         self._pending_result_input = []
 
-        # filtres de détection
+        # filtres de détection + machine à 2 phases (phase 1: mouvement attendu, phase 2: fermeture)
+        self.step_phase = 1              # 1 = attend le mouvement attendu, 2 = attend le mouvement de fermeture
         self.candidate_move = None
         self.candidate_count = 0
         self.candidate_frames = []
@@ -170,6 +181,22 @@ class GameManagerNode(Node):
         self.state_timer = self.create_timer(0.1, self.publish_game_state)
 
         self.get_logger().info('Game manager ready. Call /game/start or wave right hand (SALUT_MAIN_DROITE).')
+
+    def _reset_detection_filters(self, reset_phase=False):
+        self.candidate_move = None
+        self.candidate_count = 0
+        self.candidate_frames = []
+        if reset_phase:
+            self.step_phase = 1
+
+    def _is_valid_closing_move(self, expected_move, detected_move):
+        """Vérifie si detected_move referme bien expected_move en phase 2."""
+        opposite = OPPOSITE_MOVE.get(expected_move)
+        # Pour les déplacements au sol (1..4), on accepte l'opposé direct (ex: pas droit -> pas gauche, avant -> arrière).
+        if expected_move in (1, 2, 3, 4):
+            return detected_move == opposite
+        # Pour les mouvements de bras (5..7), on accepte l'opposé ou tout autre mouvement connu différent du geste en cours.
+        return detected_move == opposite or detected_move != expected_move
 
     def load_game_settings(self):
         """Charge et actualise les paramètres de jeu depuis effective_game_settings.json."""
@@ -298,7 +325,6 @@ class GameManagerNode(Node):
             "                     GAME OVER !                            \n"
             f"   Nombre maximal de rejeux atteint ({self.MAX_SEQUENCE_REPLAYS}/{self.MAX_SEQUENCE_REPLAYS})\n"
             "   Faites SALUT_MAIN_DROITE pour lancer une nouvelle partie\n"
-            "           bon courage !                                   \n"
             "============================================================"
         )
         self.get_logger().error(banner)
@@ -319,6 +345,7 @@ class GameManagerNode(Node):
         self.waiting_for_input = False
         self.playing_sequence = False
         self.input_start_time = None
+        self._reset_detection_filters(reset_phase=True)
         self.publish_stat('game_started')
         self.run_game()
 
@@ -346,11 +373,7 @@ class GameManagerNode(Node):
         self.playback_index = 0
         self.index_of_expected = 0
         self.input_start_time = None
-
-        # Réinitialisation des filtres de détection
-        self.candidate_move = None
-        self.candidate_count = 0
-        self.candidate_frames = []
+        self._reset_detection_filters(reset_phase=True)
 
         self.ready_publisher.publish(Bool(data=False))
         self.set_game_state(STATE_SEQUENCE_PLAYING)
@@ -392,9 +415,11 @@ class GameManagerNode(Node):
             self.get_logger().info(
                 f"[AI] wait={self.waiting_for_input} person={message.person_detected} "
                 f"conf={message.confidence:.2f} walk={message.walk} post={message.posture} "
-                f"dyn={message.dynamic_event} move={current_move if self.waiting_for_input else 'N/A'} "
+                f"dyn={message.dynamic_event} phase={self.step_phase} "
+                f"move={current_move if self.waiting_for_input else 'N/A'} "
                 f"cnt={self.candidate_count}"
             )
+
         # Démarrage ou relance après GAME OVER via le geste de salut
         if (
             message.person_detected
@@ -403,36 +428,44 @@ class GameManagerNode(Node):
             and not self.game_running
         ):
             self.get_logger().info('Start gesture detected. Starting the game.')
-            # récupérer la config utilisateur
             self.start_game()
             return
 
         if not (self.game_running and self.waiting_for_input):
             return
 
-        # Le neutre réinitialise les votes, sans bloquer le geste suivant.
         if current_move is None:
-            is_neutral = (
-                message.person_detected
-                and message.posture == 'NEUTRE'
-                and message.walk == 'IMMOBILE'
-                and message.dynamic_event == ''
-            )
-            if is_neutral:
-                self.candidate_move = None
-                self.candidate_count = 0
-                self.candidate_frames = []
             return
 
-        # Vote temporel : quelques prédictions manquées ne coupent pas le geste.
+        # Vote temporel glissant sur les dernières frames détectées
         self.candidate_frames.append(current_move)
         self.candidate_frames = self.candidate_frames[-self.MOVE_VOTE_WINDOW:]
         self.candidate_move = current_move
         self.candidate_count = self.candidate_frames.count(current_move)
 
-        # Valide le mouvement s'il apparaît dans la majorité des dernières frames.
-        if self.candidate_count >= self.REQUIRED_MOVE_VOTES:
-            self.evaluate_confirmed_move(current_move, float(message.confidence))
+        expected_move = self.sequence[self.index_of_expected]
+
+        if self.step_phase == 1:
+            # Phase 1 : on attend le début du mouvement attendu
+            if current_move == expected_move and self.candidate_count >= self.REQUIRED_PHASE1_VOTES:
+                self.step_phase = 2
+                self._reset_detection_filters(reset_phase=False)
+                self.get_logger().info(
+                    f"[Phase 1 OK] Mouvement {expected_move} détecté "
+                    f"(étape {self.index_of_expected + 1}/{len(self.sequence)}). "
+                    f"En attente du mouvement de fermeture (ex: {OPPOSITE_MOVE.get(expected_move)})..."
+                )
+            elif current_move != expected_move:
+                # Si un autre mouvement apparaît nettement avant la fermeture, on loggue sans casser le temps restant
+                self.get_logger().debug(
+                    f"[Phase 1] Détecté {current_move}, attendu {expected_move}"
+                )
+
+        elif self.step_phase == 2:
+            # Phase 2 : on attend le mouvement de fermeture/retour pour valider le coup complet
+            if self._is_valid_closing_move(expected_move, current_move):
+                if self.candidate_count >= self.REQUIRED_PHASE2_VOTES:
+                    self.evaluate_confirmed_move(expected_move, float(message.confidence))
 
     def evaluate_confirmed_move(self, confirmed_move, confidence=None):
         expected_move = self.sequence[self.index_of_expected]
@@ -442,11 +475,10 @@ class GameManagerNode(Node):
             self.played_moves.append(confirmed_move)
             self.performed_sequence.append(confirmed_move)
             self.index_of_expected += 1
-            self.candidate_move = None
-            self.candidate_count = 0
-            self.candidate_frames = []
+            self._reset_detection_filters(reset_phase=True)
             self.get_logger().info(
-                f'Mouvement {confirmed_move} validé ({self.index_of_expected}/{len(self.sequence)})'
+                f'Mouvement {confirmed_move} validé (phase 1+2 OK) '
+                f'({self.index_of_expected}/{len(self.sequence)})'
             )
             self.publish_stat(
                 'move_correct',
@@ -470,10 +502,7 @@ class GameManagerNode(Node):
                 confidence=confidence,
                 reaction_time_s=elapsed_s,
             )
-            # Le joueur peut réessayer avant la fin du délai.
-            self.candidate_move = None
-            self.candidate_count = 0
-            self.candidate_frames = []
+            self._reset_detection_filters(reset_phase=True)
 
     # check if player succeed to perform the whole step
     def check_success(self):
@@ -485,6 +514,7 @@ class GameManagerNode(Node):
     # called when deadline was reached or when player did enough steps.
     def verify_player_sequence(self):
         self.waiting_for_input = False
+        self._reset_detection_filters(reset_phase=True)
         correct = self.check_success()
         self.publish_stat(
             'round_result',
@@ -505,6 +535,7 @@ class GameManagerNode(Node):
             return
 
         self.waiting_for_input = False
+        self._reset_detection_filters(reset_phase=True)
         player_input = list(message.data)
         correct = player_input == self.sequence
         self.publish_stat(
@@ -543,6 +574,7 @@ class GameManagerNode(Node):
                 self.waiting_for_input = False
                 self.playing_sequence = False
                 self.input_start_time = None
+                self._reset_detection_filters(reset_phase=True)
                 self.ready_publisher.publish(Bool(data=False))
                 self.set_game_state(STATE_GAME_OFF)
                 self._log_game_over()
@@ -573,6 +605,7 @@ class GameManagerNode(Node):
             self.waiting_for_input = False
             self.playing_sequence = False
             self.input_start_time = None
+            self._reset_detection_filters(reset_phase=True)
             self.ready_publisher.publish(Bool(data=False))
             self.set_game_state(STATE_GAME_OFF)
             self.publish_stat('game_finished', completed_rounds=len(self.sequence))

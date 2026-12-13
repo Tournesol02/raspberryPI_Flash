@@ -59,7 +59,7 @@ JSON_MOVEMENT_TO_STEP_ID = {
 
 class GameManagerNode(Node):
     MAX_STEPS = 4
-    MAX_SEQUENCE_REPLAYS = 3         # Nombre max de rejeux de la séquence avant GAME OVER
+    MAX_SEQUENCE_REPLAYS = 1         # Nombre max de rejeux de la séquence avant GAME OVER
     INPUT_BASE_TIME_SECONDS = 5.0
     INPUT_EXTRA_TIME_PER_STEP_SECONDS = 2.0
 
@@ -298,6 +298,7 @@ class GameManagerNode(Node):
             "                     GAME OVER !                            \n"
             f"   Nombre maximal de rejeux atteint ({self.MAX_SEQUENCE_REPLAYS}/{self.MAX_SEQUENCE_REPLAYS})\n"
             "   Faites SALUT_MAIN_DROITE pour lancer une nouvelle partie\n"
+            "           bon courage !                                   \n"
             "============================================================"
         )
         self.get_logger().error(banner)

@@ -58,18 +58,18 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && ($_POST["action"] ?? "") === "apply
         $setting = $result !== false ? $result->fetchArray(SQLITE3_ASSOC) : false;
 
         if ($setting !== false) {
-            $allowedMovements = [];
+            // Garde chaque mouvement associé à sa fréquence, comme dans Settings.php.
+            // Une fréquence de 0 signifie que le mouvement ne doit jamais être proposé.
+            $movements = [];
             foreach ($movementLabels as $column => $label) {
-                if ((int) $setting[$column] === 1) {
-                    $allowedMovements[] = $column;
-                }
+                $movements[$column] = (int) $setting[$column];
             }
 
             $effectiveSettings = [
                 "total_steps" => (int) $setting["total_steps"],
                 "first_round_time" => (int) $setting["first_round_time"],
                 "time_added_per_round" => (int) $setting["time_added_per_round"],
-                "movements" => $allowedMovements,
+                "movements" => $movements,
             ];
             $json = json_encode($effectiveSettings, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
             $file = dirname(__DIR__) . "/data/effective_game_settings.json";

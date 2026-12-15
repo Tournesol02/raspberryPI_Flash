@@ -12,6 +12,3 @@
 
 # DATA web
 WebPHP/data/*
-
-# statistics
-statistics/memomove_logs/*

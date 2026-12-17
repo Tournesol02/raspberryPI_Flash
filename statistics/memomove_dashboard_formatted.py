@@ -405,23 +405,349 @@ HTML = r'''<!DOCTYPE html>
             </main>
         </div>
         <script>
-            const $=id=>document.getElementById(id);let selected=null,sessionData=null,segments=[],jobTimer=null;
-const moveNames={1:'Marche avant',2:'Marche arrière',3:'Pas à droite',4:'Pas à gauche',5:'Bras gauche levé',6:'Bras droit levé',7:'Deux bras levés'};
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-async function api(url,opts){const r=await fetch(url,opts);const d=await r.json();if(!r.ok)throw Error(d.error||r.statusText);return d}
-async function loadSessions(){const data=await api('/api/sessions');$('sessions').innerHTML=data.sessions.map(s=>`<button class="session ${selected===s.name?'selected':''}" data-name="${esc(s.name)}">${esc(s.name)}<small>${s.motion_count} frames · ${s.has_analysis?'analyse disponible':'à analyser'}</small></button>`).join('')||'<div class="muted">Aucune session trouvée.</div>';document.querySelectorAll('.session').forEach(b=>b.onclick=()=>selectSession(b.dataset.name));if(selected&&!data.sessions.some(s=>s.name===selected)){selected=null;sessionData=null;render()}}
-async function selectSession(name){selected=name;await loadSessions();$('title').textContent=name;$('subtitle').textContent='Chargement…';$('analyze').disabled=false;try{sessionData=await api('/api/session/'+encodeURIComponent(name));segments=sessionData.segments||[];$('subtitle').textContent=`${sessionData.motion_count} frames de mouvement · ${sessionData.pose_count} frames de pose`;$('content').classList.remove('hidden');$('empty').classList.add('hidden');render()}catch(e){$('subtitle').textContent=e.message}}
-function render(){if(!sessionData)return;const a=sessionData.analysis||{};const rate=a.success_rate==null?'—':`${Math.round(a.success_rate*100)}%`;const values=[['Manches réussies',`${a.successful_attempt_count??0}/${a.completed_attempt_count??0}`],['Taux de réussite',rate],['Reprises',a.replay_event_count??0],['Temps de réaction moyen',a.mean_reaction_time_s==null?'—':`${a.mean_reaction_time_s.toFixed(2)} s`]];$('metrics').innerHTML=values.map(([l,v])=>`<div class="card"><div class="label">${esc(l)}</div><div class="value">${esc(v)}</div></div>`).join('');
-const rounds=a.attempts||[];$('rounds').innerHTML=rounds.length?rounds.map((r,i)=>`<div class="move"><button class="round-button" data-index="${i}">Manche ${r.round} · essai ${Number(r.replay_count||0)+1} · ${r.correct===true?'réussie':r.correct===false?'échouée':'en cours'}</button><p>Attendu : ${esc((r.expected_sequence||[]).map(x=>moveNames[x]||x).join(' → '))}</p><p>Validé : ${esc((r.player_input||[]).map(x=>moveNames[x]||x).join(' → ')||'—')}</p><p>Vidéo brute : ${esc((r.detected_motion_sequence||[]).map(x=>moveNames[x]||x).join(' → ')||'—')}</p></div>`).join(''):'<span class="muted">Pas de résultats de jeu.</span>';document.querySelectorAll('.round-button').forEach(b=>b.onclick=()=>{$('round-filter').value=b.dataset.index;renderMoves()});
-const rf=$('round-filter'),old=rf.value;rf.innerHTML='<option value="all">Toutes les manches</option>'+rounds.map((r,i)=>`<option value="${i}">Manche ${r.round} · essai ${Number(r.replay_count||0)+1}</option>`).join('');if([...rf.options].some(o=>o.value===old))rf.value=old;
-const ids=[...new Set(segments.flatMap(s=>{const state=s.state||{};const id=state.dynamic_event==='PAS_DROIT'?3:state.dynamic_event==='PAS_GAUCHE'?4:state.walk==='MARCHE_AVANT'?1:state.walk==='MARCHE_ARRIERE'?2:({'BRAS_GAUCHE_LEVE':5,'BRAS_DROIT_LEVE':6,'DEUX_BRAS_LEVES':7}[state.posture]);return id?[id]:[]}))].sort((x,y)=>x-y);const mf=$('move-filter'),oldMove=mf.value;mf.innerHTML='<option value="all">Tous les mouvements</option>'+ids.map(id=>`<option value="${id}">${id} · ${moveNames[id]}</option>`).join('');if([...mf.options].some(o=>o.value===oldMove))mf.value=oldMove;
-const moveStats=Object.entries(a.moves||{});$('move-stats').innerHTML=moveStats.length?moveStats.map(([id,m])=>`<div class="move"><h3>${esc(moveNames[id]||`Mouvement ${id}`)}</h3><p>${m.detected} détections · ${m.correct} acceptées · ${m.wrong} refusées</p><p>Taux d'acceptation : ${m.accuracy==null?'—':`${Math.round(m.accuracy*100)}%`}</p></div>`).join(''):'<span class="muted">Aucune statistique de mouvement disponible.</span>';
-const timeline=$('timeline'),timelineUrl=`/media?session=${encodeURIComponent(selected)}&file=timeline.png`;if(sessionData.has_timeline){timeline.src=timelineUrl;timeline.classList.remove('hidden');$('no-timeline').classList.add('hidden')}else{timeline.classList.add('hidden');$('no-timeline').classList.remove('hidden')};renderMoves()}
-function renderMoves(){if(!sessionData)return;const rounds=sessionData.analysis?.attempts||[];const roundValue=$('round-filter').value;const attempt=roundValue==='all'?null:rounds[Number(roundValue)];const wantedRound=attempt?attempt.round:null;const attemptStart=attempt?.start_elapsed_s,attemptEnd=attempt?.end_elapsed_s;const moveFilter=$('move-filter').value,kind=$('kind-filter').value;let shown=segments.filter(s=>{if(wantedRound!==null){if(s.game_round!==wantedRound)return false;if(attemptStart!=null&&s.core_start_elapsed_s<attemptStart-0.01)return false;if(attemptEnd!=null&&s.core_start_elapsed_s>attemptEnd+0.01)return false}if(kind==='active'&&!s.is_active_gesture)return false;if(kind==='base'&&s.is_active_gesture)return false;if(moveFilter!=='all'){const st=s.state||{};const id=st.dynamic_event==='PAS_DROIT'?3:st.dynamic_event==='PAS_GAUCHE'?4:st.walk==='MARCHE_AVANT'?1:st.walk==='MARCHE_ARRIERE'?2:({'BRAS_GAUCHE_LEVE':5,'BRAS_DROIT_LEVE':6,'DEUX_BRAS_LEVES':7}[st.posture]);if(Number(moveFilter)!==id)return false}return true});$('moves').innerHTML=shown.length?shown.map(s=>{const state=s.state||{};const moveId=state.dynamic_event==='PAS_DROIT'?3:state.dynamic_event==='PAS_GAUCHE'?4:state.walk==='MARCHE_AVANT'?1:state.walk==='MARCHE_ARRIERE'?2:({'BRAS_GAUCHE_LEVE':5,'BRAS_DROIT_LEVE':6,'DEUX_BRAS_LEVES':7}[state.posture]);const image=`/media?session=${encodeURIComponent(selected)}&file=segment_${String(s.segment_id).padStart(2,'0')}_skeleton.png`;const gif=`/media?session=${encodeURIComponent(selected)}&file=segment_${String(s.segment_id).padStart(2,'0')}_replay.gif`;const gameEvent=s.game_event?`Jeu : ${s.game_event} · détecté ${moveNames[s.game_detected_move]||s.game_detected_move} · attendu ${moveNames[s.game_expected_move]||s.game_expected_move}`:'';return `<article class="move"><h3>#${s.segment_id} · ${esc(moveId?moveNames[moveId]:s.state_label)}</h3><p>${s.is_active_gesture?'Geste actif':'Neutre / base'} · manche ${s.game_round??'—'} · noyau ${Number(s.core_duration_s).toFixed(2)} s</p><p>${Number(s.core_start_elapsed_s).toFixed(2)} → ${Number(s.core_end_elapsed_s).toFixed(2)} s · confiance ${Number(s.mean_confidence).toFixed(2)}</p><p>${esc(s.state_label)}</p>${gameEvent?`<p>${esc(gameEvent)}</p>`:''}${s.has_skeleton?`<img loading="lazy" src="${image}" alt="Squelette du mouvement ${s.segment_id}">`:''}${s.has_gif?`<details><summary>Voir l'animation</summary><img loading="lazy" src="${gif}" alt="Animation du mouvement ${s.segment_id}"></details>`:''}</article>`}).join(''):'<div class="muted">Aucun mouvement ne correspond aux filtres.</div>'}
-async function runAnalysis(){if(!selected)return;$('analyze').disabled=true;$('job-panel').classList.remove('hidden');$('job-status').textContent='Démarrage…';$('job-output').textContent='';try{const job=await api('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:selected,gif:$('gif').checked})});pollJob(job.id)}catch(e){$('job-status').textContent=e.message;$('analyze').disabled=false}}
-async function pollJob(id){try{const j=await api('/api/jobs/'+id);$('job-status').textContent=j.status==='running'?'Analyse en cours…':j.status==='done'?'Analyse terminée.':`Échec (code ${j.returncode})`;$('job-output').textContent=j.output||'';$('job-output').scrollTop=$('job-output').scrollHeight;if(j.status!=='running'){$('analyze').disabled=false;if(j.status==='done'){await loadSessions();await selectSession(selected)}return}jobTimer=setTimeout(()=>pollJob(id),900)}catch(e){$('job-status').textContent=e.message;$('analyze').disabled=false}}
-$('analyze').onclick=runAnalysis;$('refresh').onclick=loadSessions;['round-filter','move-filter','kind-filter'].forEach(id=>$(id).onchange=renderMoves);loadSessions();
-        </script>
+        const $ = id => document.getElementById(id);
+        let selected = null;
+        let sessionData = null;
+        let segments = [];
+        let jobTimer = null;
+
+        const moveNames = {
+            1: 'Marche avant',
+            2: 'Marche arrière',
+            3: 'Pas à droite',
+            4: 'Pas à gauche',
+            5: 'Bras gauche levé',
+            6: 'Bras droit levé',
+            7: 'Deux bras levés'
+        };
+
+        function esc(s) {
+            return String(s ?? '').replace(/[&<>"']/g, c => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            }[c]));
+        }
+
+        async function api(url, opts) {
+            const r = await fetch(url, opts);
+            const d = await r.json();
+
+            if (!r.ok) {
+                throw Error(d.error || r.statusText);
+            }
+
+            return d;
+        }
+
+        async function loadSessions() {
+            const data = await api('/api/sessions');
+
+            $('sessions').innerHTML = data.sessions.map(s => `
+                <button class="session ${selected === s.name ? 'selected' : ''}" data-name="${esc(s.name)}">
+                    ${esc(s.name)}
+                    <small>${s.motion_count} frames · ${s.has_analysis ? 'analyse disponible' : 'à analyser'}</small>
+                </button>
+            `).join('') || '<div class="muted">Aucune session trouvée.</div>';
+
+            document.querySelectorAll('.session').forEach(b => {
+                b.onclick = () => selectSession(b.dataset.name);
+            });
+
+            if (selected && !data.sessions.some(s => s.name === selected)) {
+                selected = null;
+                sessionData = null;
+                render();
+            }
+        }
+
+        async function selectSession(name) {
+            selected = name;
+            await loadSessions();
+
+            $('title').textContent = name;
+            $('subtitle').textContent = 'Chargement…';
+            $('analyze').disabled = false;
+
+            try {
+                sessionData = await api('/api/session/' + encodeURIComponent(name));
+                segments = sessionData.segments || [];
+
+                $('subtitle').textContent = `${sessionData.motion_count} frames de mouvement · ${sessionData.pose_count} frames de pose`;
+                $('content').classList.remove('hidden');
+                $('empty').classList.add('hidden');
+                render();
+            } catch (e) {
+                $('subtitle').textContent = e.message;
+            }
+        }
+
+        function render() {
+            if (!sessionData) {
+                return;
+            }
+
+            const a = sessionData.analysis || {};
+            const rate = a.success_rate == null ? '—' : `${Math.round(a.success_rate * 100)}%`;
+            const values = [
+                ['Manches réussies', `${a.successful_attempt_count ?? 0}/${a.completed_attempt_count ?? 0}`],
+                ['Taux de réussite', rate],
+                ['Reprises', a.replay_event_count ?? 0],
+                ['Temps de réaction moyen', a.mean_reaction_time_s == null ? '—' : `${a.mean_reaction_time_s.toFixed(2)} s`]
+            ];
+
+            $('metrics').innerHTML = values.map(([label, value]) => `
+                <div class="card">
+                    <div class="label">${esc(label)}</div>
+                    <div class="value">${esc(value)}</div>
+                </div>
+            `).join('');
+
+            const rounds = a.attempts || [];
+            $('rounds').innerHTML = rounds.length
+                ? rounds.map((r, i) => `
+                    <div class="move">
+                        <button class="round-button" data-index="${i}">
+                            Manche ${r.round} · essai ${Number(r.replay_count || 0) + 1} · ${r.correct === true ? 'réussie' : r.correct === false ? 'échouée' : 'en cours'}
+                        </button>
+                        <p>Attendu : ${esc((r.expected_sequence || []).map(x => moveNames[x] || x).join(' → '))}</p>
+                        <p>Validé : ${esc((r.player_input || []).map(x => moveNames[x] || x).join(' → ') || '—')}</p>
+                        <p>Vidéo brute : ${esc((r.detected_motion_sequence || []).map(x => moveNames[x] || x).join(' → ') || '—')}</p>
+                    </div>
+                `).join('')
+                : '<span class="muted">Pas de résultats de jeu.</span>';
+
+            document.querySelectorAll('.round-button').forEach(b => {
+                b.onclick = () => {
+                    $('round-filter').value = b.dataset.index;
+                    renderMoves();
+                };
+            });
+
+            const rf = $('round-filter');
+            const old = rf.value;
+
+            rf.innerHTML = '<option value="all">Toutes les manches</option>' + rounds.map((r, i) => `
+                <option value="${i}">Manche ${r.round} · essai ${Number(r.replay_count || 0) + 1}</option>
+            `).join('');
+
+            if ([...rf.options].some(o => o.value === old)) {
+                rf.value = old;
+            }
+
+            const ids = [...new Set(segments.flatMap(s => {
+                const state = s.state || {};
+                const id = state.dynamic_event === 'PAS_DROIT' ? 3
+                    : state.dynamic_event === 'PAS_GAUCHE' ? 4
+                    : state.walk === 'MARCHE_AVANT' ? 1
+                    : state.walk === 'MARCHE_ARRIERE' ? 2
+                    : ({
+                        'BRAS_GAUCHE_LEVE': 5,
+                        'BRAS_DROIT_LEVE': 6,
+                        'DEUX_BRAS_LEVES': 7
+                    }[state.posture]);
+
+                return id ? [id] : [];
+            }))].sort((x, y) => x - y);
+
+            const mf = $('move-filter');
+            const oldMove = mf.value;
+
+            mf.innerHTML = '<option value="all">Tous les mouvements</option>' + ids.map(id => `
+                <option value="${id}">${id} · ${moveNames[id]}</option>
+            `).join('');
+
+            if ([...mf.options].some(o => o.value === oldMove)) {
+                mf.value = oldMove;
+            }
+
+            const moveStats = Object.entries(a.moves || {});
+            $('move-stats').innerHTML = moveStats.length
+                ? moveStats.map(([id, m]) => `
+                    <div class="move">
+                        <h3>${esc(moveNames[id] || `Mouvement ${id}`)}</h3>
+                        <p>${m.detected} détections · ${m.correct} acceptées · ${m.wrong} refusées</p>
+                        <p>Taux d'acceptation : ${m.accuracy == null ? '—' : `${Math.round(m.accuracy * 100)}%`}</p>
+                    </div>
+                `).join('')
+                : '<span class="muted">Aucune statistique de mouvement disponible.</span>';
+
+            const timeline = $('timeline');
+            const timelineUrl = `/media?session=${encodeURIComponent(selected)}&file=timeline.png`;
+
+            if (sessionData.has_timeline) {
+                timeline.src = timelineUrl;
+                timeline.classList.remove('hidden');
+                $('no-timeline').classList.add('hidden');
+            } else {
+                timeline.classList.add('hidden');
+                $('no-timeline').classList.remove('hidden');
+            }
+
+            renderMoves();
+        }
+
+        function renderMoves() {
+            if (!sessionData) {
+                return;
+            }
+
+            const rounds = sessionData.analysis?.attempts || [];
+            const roundValue = $('round-filter').value;
+            const attempt = roundValue === 'all' ? null : rounds[Number(roundValue)];
+            const wantedRound = attempt ? attempt.round : null;
+            const attemptStart = attempt?.start_elapsed_s;
+            const attemptEnd = attempt?.end_elapsed_s;
+            const moveFilter = $('move-filter').value;
+            const kind = $('kind-filter').value;
+
+            const shown = segments.filter(s => {
+                if (wantedRound !== null) {
+                    if (s.game_round !== wantedRound) {
+                        return false;
+                    }
+
+                    if (attemptStart != null && s.core_start_elapsed_s < attemptStart - 0.01) {
+                        return false;
+                    }
+
+                    if (attemptEnd != null && s.core_start_elapsed_s > attemptEnd + 0.01) {
+                        return false;
+                    }
+                }
+
+                if (kind === 'active' && !s.is_active_gesture) {
+                    return false;
+                }
+
+                if (kind === 'base' && s.is_active_gesture) {
+                    return false;
+                }
+
+                if (moveFilter !== 'all') {
+                    const st = s.state || {};
+                    const id = st.dynamic_event === 'PAS_DROIT' ? 3
+                        : st.dynamic_event === 'PAS_GAUCHE' ? 4
+                        : st.walk === 'MARCHE_AVANT' ? 1
+                        : st.walk === 'MARCHE_ARRIERE' ? 2
+                        : ({
+                            'BRAS_GAUCHE_LEVE': 5,
+                            'BRAS_DROIT_LEVE': 6,
+                            'DEUX_BRAS_LEVES': 7
+                        }[st.posture]);
+
+                    if (Number(moveFilter) !== id) {
+                        return false;
+                    }
+                }
+
+                return true;
+            });
+
+            $('moves').innerHTML = shown.length
+                ? shown.map(s => {
+                    const state = s.state || {};
+                    const moveId = state.dynamic_event === 'PAS_DROIT' ? 3
+                        : state.dynamic_event === 'PAS_GAUCHE' ? 4
+                        : state.walk === 'MARCHE_AVANT' ? 1
+                        : state.walk === 'MARCHE_ARRIERE' ? 2
+                        : ({
+                            'BRAS_GAUCHE_LEVE': 5,
+                            'BRAS_DROIT_LEVE': 6,
+                            'DEUX_BRAS_LEVES': 7
+                        }[state.posture]);
+                    const image = `/media?session=${encodeURIComponent(selected)}&file=segment_${String(s.segment_id).padStart(2, '0')}_skeleton.png`;
+                    const gif = `/media?session=${encodeURIComponent(selected)}&file=segment_${String(s.segment_id).padStart(2, '0')}_replay.gif`;
+                    const gameEvent = s.game_event
+                        ? `Jeu : ${s.game_event} · détecté ${moveNames[s.game_detected_move] || s.game_detected_move} · attendu ${moveNames[s.game_expected_move] || s.game_expected_move}`
+                        : '';
+
+                    return `
+                        <article class="move">
+                            <h3>#${s.segment_id} · ${esc(moveId ? moveNames[moveId] : s.state_label)}</h3>
+                            <p>${s.is_active_gesture ? 'Geste actif' : 'Neutre / base'} · manche ${s.game_round ?? '—'} · noyau ${Number(s.core_duration_s).toFixed(2)} s</p>
+                            <p>${Number(s.core_start_elapsed_s).toFixed(2)} → ${Number(s.core_end_elapsed_s).toFixed(2)} s · confiance ${Number(s.mean_confidence).toFixed(2)}</p>
+                            <p>${esc(s.state_label)}</p>
+                            ${gameEvent ? `<p>${esc(gameEvent)}</p>` : ''}
+                            ${s.has_skeleton ? `<img loading="lazy" src="${image}" alt="Squelette du mouvement ${s.segment_id}">` : ''}
+                            ${s.has_gif ? `
+                                <details>
+                                    <summary>Voir l'animation</summary>
+                                    <img loading="lazy" src="${gif}" alt="Animation du mouvement ${s.segment_id}">
+                                </details>
+                            ` : ''}
+                        </article>
+                    `;
+                }).join('')
+                : '<div class="muted">Aucun mouvement ne correspond aux filtres.</div>';
+        }
+
+        async function runAnalysis() {
+            if (!selected) {
+                return;
+            }
+
+            $('analyze').disabled = true;
+            $('job-panel').classList.remove('hidden');
+            $('job-status').textContent = 'Démarrage…';
+            $('job-output').textContent = '';
+
+            try {
+                const job = await api('/api/analyze', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        session: selected,
+                        gif: $('gif').checked
+                    })
+                });
+
+                pollJob(job.id);
+            } catch (e) {
+                $('job-status').textContent = e.message;
+                $('analyze').disabled = false;
+            }
+        }
+
+        async function pollJob(id) {
+            try {
+                const j = await api('/api/jobs/' + id);
+
+                $('job-status').textContent = j.status === 'running'
+                    ? 'Analyse en cours…'
+                    : j.status === 'done'
+                        ? 'Analyse terminée.'
+                        : `Échec (code ${j.returncode})`;
+                $('job-output').textContent = j.output || '';
+                $('job-output').scrollTop = $('job-output').scrollHeight;
+
+                if (j.status !== 'running') {
+                    $('analyze').disabled = false;
+
+                    if (j.status === 'done') {
+                        await loadSessions();
+                        await selectSession(selected);
+                    }
+
+                    return;
+                }
+
+                jobTimer = setTimeout(() => pollJob(id), 900);
+            } catch (e) {
+                $('job-status').textContent = e.message;
+                $('analyze').disabled = false;
+            }
+        }
+
+        $('analyze').onclick = runAnalysis;
+        $('refresh').onclick = loadSessions;
+        ['round-filter', 'move-filter', 'kind-filter'].forEach(id => {
+            $(id).onchange = renderMoves;
+        });
+
+        loadSessions();</script>
     </body>
 </html>
 '''

@@ -36,6 +36,8 @@ if ($path === "/settings") {
     require "personnalSettings.php";
 } elseif ($path === "/logout"){
     require "logout.php";
+} elseif ($path === "/dashboard"){
+    require "dashboard.php";
 }
 
 else {

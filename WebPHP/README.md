@@ -14,6 +14,13 @@ uncommenting the lines "extension_dir=./ext" and "extension=sqlite3" and renamin
 
 php -S 0.0.0.0:8000 pages/router.php from WebPHP folder
 
+The authenticated session dashboard is available at `/dashboard`. Its PHP page reads
+sessions from `statistics/memomove_logs` and serves the generated images through the
+same PHP session. Starting an analysis still requires Python 3 plus `numpy` and
+`matplotlib`, and the PHP server account must be able to use `exec()`, run
+`python3` (or the interpreter named by `MEMOMOVE_PYTHON`) and write to
+`statistics/memomove_logs`.
+
 or you can start using scripts/runserver.sh :
 
 bash runServer.sh  local 8000 : run in local with port 8000

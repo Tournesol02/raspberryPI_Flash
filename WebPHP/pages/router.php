@@ -37,7 +37,7 @@ if ($path === "/settings") {
 } elseif ($path === "/logout"){
     require "logout.php";
 } elseif ($path === "/dashboard"){
-    require "dashboard.php";
+    require __DIR__ . "/dashboard.php";
 }
 
 else {

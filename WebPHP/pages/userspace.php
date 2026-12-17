@@ -72,6 +72,7 @@ if (($_SESSION["logged_in"] ?? false) !== true) {
 <body>
 
     <header class="top-bar">
+            <a class="top-button" href="/dashboard">Sessions d'analyse</a>
             <a class="top-button" href="/settings">Paramètres</a>
             <a class="top-button" href="/logout">Déconnexion</a>
     </header>

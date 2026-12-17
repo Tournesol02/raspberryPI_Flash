@@ -12,3 +12,7 @@
 
 # DATA web
 WebPHP/data/*
+
+
+# error log dashboard analysis
+statistics/memomove_logs/.dashboard_jobs/

@@ -4,6 +4,203 @@ if (($_SESSION["logged_in"] ?? false) !== true) {
     header("Location: /login");
     exit;
 }
+
+const DASHBOARD_LOGS_DIR = __DIR__ . "/../../statistics/memomove_logs";
+const DASHBOARD_PROCESSOR = __DIR__ . "/../../statistics/memomove_processor.py";
+
+function dashboardJson($data, int $status = 200): void
+{
+    http_response_code($status);
+    header("Content-Type: application/json; charset=utf-8");
+    header("Cache-Control: no-store");
+    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+
+function dashboardSessionPath(string $name): string
+{
+    if (!preg_match('/^session_[A-Za-z0-9_-]+$/', $name)) {
+        throw new InvalidArgumentException("Nom de session invalide");
+    }
+    $root = realpath(DASHBOARD_LOGS_DIR);
+    $path = realpath(DASHBOARD_LOGS_DIR . DIRECTORY_SEPARATOR . $name);
+    if ($root === false || $path === false || dirname($path) !== $root || !is_dir($path)) {
+        throw new InvalidArgumentException("Session introuvable");
+    }
+    return $path;
+}
+
+function dashboardReadJson(string $path, array $default = []): array
+{
+    $contents = @file_get_contents($path);
+    if ($contents === false) return $default;
+    $decoded = json_decode($contents, true);
+    return is_array($decoded) ? $decoded : $default;
+}
+
+function dashboardLineCount(string $path): int
+{
+    $count = 0;
+    $file = @fopen($path, "rb");
+    if ($file === false) return 0;
+    while (($line = fgets($file)) !== false) if (trim($line) !== "") ++$count;
+    fclose($file);
+    return $count;
+}
+
+function dashboardSessions(): array
+{
+    $sessions = [];
+    foreach (glob(DASHBOARD_LOGS_DIR . "/session_*") ?: [] as $path) {
+        $name = basename($path);
+        if (!is_dir($path) || !preg_match('/^session_[A-Za-z0-9_-]+$/', $name)) continue;
+        $processed = $path . "/processed";
+        $analysis = dashboardReadJson($processed . "/game_analysis.json");
+        $sessions[] = [
+            "name" => $name,
+            "motion_count" => dashboardLineCount($path . "/detected_motion.jsonl"),
+            "pose_count" => dashboardLineCount($path . "/pose_keypoints.jsonl"),
+            "has_analysis" => is_file($processed . "/grouped_movements.json"),
+            "successful_attempt_count" => $analysis["successful_attempt_count"] ?? 0,
+        ];
+    }
+    usort($sessions, fn($a, $b) => strcmp($b["name"], $a["name"]));
+    return $sessions;
+}
+
+function dashboardSessionDetails(string $name): array
+{
+    $path = dashboardSessionPath($name);
+    $processed = $path . "/processed";
+    $grouped = dashboardReadJson($processed . "/grouped_movements.json");
+    $analysis = dashboardReadJson($processed . "/game_analysis.json");
+    $gameDetails = [];
+    foreach ($analysis["attempts"] ?? [] as $attempt) {
+        foreach ($attempt["detected_segments"] ?? [] as $detail) {
+            if (isset($detail["segment_id"])) $gameDetails[$detail["segment_id"]] = $detail;
+        }
+    }
+    $segments = [];
+    foreach ($grouped["segments"] ?? [] as $raw) {
+        $segment = $raw;
+        unset($segment["frames"]);
+        foreach (["game_event", "game_detected_move", "game_expected_move"] as $key) {
+            if (isset($gameDetails[$raw["segment_id"]][$key])) $segment[$key] = $gameDetails[$raw["segment_id"]][$key];
+        }
+        $id = (int)($raw["segment_id"] ?? 0);
+        $segment["has_skeleton"] = is_file($processed . sprintf("/segment_%02d_skeleton.png", $id));
+        $segment["has_gif"] = is_file($processed . sprintf("/segment_%02d_replay.gif", $id));
+        $segments[] = $segment;
+    }
+    return [
+        "motion_count" => dashboardLineCount($path . "/detected_motion.jsonl"),
+        "pose_count" => dashboardLineCount($path . "/pose_keypoints.jsonl"),
+        "analysis" => $analysis,
+        "segments" => $segments,
+        "has_timeline" => is_file($processed . "/timeline.png"),
+    ];
+}
+
+function dashboardApi(): void
+{
+    $action = (string)($_GET["api"] ?? "");
+    $jobsDir = DASHBOARD_LOGS_DIR . "/.dashboard_jobs";
+    try {
+        if ($_SERVER["REQUEST_METHOD"] === "GET" && $action === "sessions") {
+            dashboardJson(["sessions" => dashboardSessions()]);
+        }
+        if ($_SERVER["REQUEST_METHOD"] === "GET" && $action === "session") {
+            dashboardJson(dashboardSessionDetails((string)($_GET["name"] ?? "")));
+        }
+        if ($_SERVER["REQUEST_METHOD"] === "GET" && $action === "job") {
+            $id = (string)($_GET["id"] ?? "");
+            if (!preg_match('/^[a-f0-9]{32}$/', $id)) dashboardJson(["error" => "Analyse introuvable"], 404);
+            $jobDir = $jobsDir . "/" . $id;
+            $job = dashboardReadJson($jobDir . "/job.json");
+            if (!$job) dashboardJson(["error" => "Analyse introuvable"], 404);
+            $exitFile = $jobDir . "/exitcode";
+            if (is_file($exitFile)) {
+                $code = (int)file_get_contents($exitFile);
+                $job["status"] = $code === 0 ? "done" : "failed";
+                $job["returncode"] = $code;
+                file_put_contents($jobDir . "/job.json", json_encode($job), LOCK_EX);
+            }
+            $output = is_file($jobDir . "/output.log") ? (string)file_get_contents($jobDir . "/output.log") : "";
+            $job["output"] = implode("\n", array_slice(explode("\n", $output), -250));
+            dashboardJson($job);
+        }
+        if ($_SERVER["REQUEST_METHOD"] === "GET" && $action === "media") {
+            $sessionPath = dashboardSessionPath((string)($_GET["session"] ?? ""));
+            $file = (string)($_GET["file"] ?? "");
+            if ($file !== "timeline.png" && !preg_match('/^segment_\d+_(?:skeleton\.png|replay\.gif)$/', $file)) {
+                dashboardJson(["error" => "Fichier de visualisation invalide"], 404);
+            }
+            $processed = realpath($sessionPath . "/processed");
+            $media = realpath($sessionPath . "/processed/" . $file);
+            if ($processed === false || $media === false || dirname($media) !== $processed || !is_file($media)) {
+                dashboardJson(["error" => "Fichier de visualisation introuvable"], 404);
+            }
+            $mime = (new finfo(FILEINFO_MIME_TYPE))->file($media) ?: "application/octet-stream";
+            header("Content-Type: " . $mime);
+            header("Cache-Control: private, max-age=300");
+            readfile($media);
+            exit;
+        }
+        if ($_SERVER["REQUEST_METHOD"] === "POST" && $action === "analyze") {
+            $token = (string)($_SERVER["HTTP_X_CSRF_TOKEN"] ?? "");
+            if (!hash_equals((string)($_SESSION["dashboard_csrf"] ?? ""), $token)) dashboardJson(["error" => "Jeton de sécurité invalide"], 403);
+            $payload = json_decode(file_get_contents("php://input"), true, 16, JSON_THROW_ON_ERROR);
+            if (!is_array($payload)) throw new InvalidArgumentException("Requête invalide");
+            $sessionPath = dashboardSessionPath((string)($payload["session"] ?? ""));
+            $options = [
+                "pre_margin" => (float)($payload["pre_margin"] ?? 0.4),
+                "post_margin" => (float)($payload["post_margin"] ?? 0.4),
+                "max_overlap" => (float)($payload["max_overlap"] ?? 0.1),
+                "min_duration" => (float)($payload["min_duration"] ?? 0.35),
+            ];
+            foreach ($options as $value) if (!is_finite($value) || $value < 0 || $value > 10) throw new InvalidArgumentException("Les durées doivent être comprises entre 0 et 10 secondes");
+            if (!is_dir($jobsDir) && !@mkdir($jobsDir, 0770, true) && !is_dir($jobsDir)) throw new RuntimeException("Impossible de créer le dossier des tâches");
+            $lock = fopen($jobsDir . "/running.lock", "c+");
+            if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) dashboardJson(["error" => "Une analyse est déjà en cours"], 409);
+            rewind($lock);
+            $current = trim((string)stream_get_contents($lock));
+            if ($current !== "" && !is_file($jobsDir . "/" . $current . "/exitcode")) {
+                flock($lock, LOCK_UN); fclose($lock);
+                dashboardJson(["error" => "Une analyse est déjà en cours"], 409);
+            }
+            $id = bin2hex(random_bytes(16));
+            $jobDir = $jobsDir . "/" . $id;
+            if (!mkdir($jobDir, 0770, true)) throw new RuntimeException("Impossible de préparer l'analyse");
+            $python = getenv("MEMOMOVE_PYTHON") ?: "python3";
+            $args = [$python, "-u", DASHBOARD_PROCESSOR, "--session-dir", $sessionPath,
+                "--pre-margin", (string)$options["pre_margin"], "--post-margin", (string)$options["post_margin"],
+                "--max-overlap", (string)$options["max_overlap"], "--min-movement-duration", (string)$options["min_duration"]];
+            if (!empty($payload["gif"])) $args[] = "--gif";
+            $command = implode(" ", array_map("escapeshellarg", $args));
+            $worker = $command . " > " . escapeshellarg($jobDir . "/output.log") . " 2>&1; echo $? > " . escapeshellarg($jobDir . "/exitcode");
+            file_put_contents($jobDir . "/job.json", json_encode(["status" => "running", "returncode" => null]), LOCK_EX);
+            $launch = "nohup sh -c " . escapeshellarg($worker) . " </dev/null >/dev/null 2>&1 & echo $!";
+            exec($launch, $ignored, $launchCode);
+            if ($launchCode !== 0) {
+                flock($lock, LOCK_UN); fclose($lock);
+                dashboardJson(["error" => "Impossible de démarrer le traitement Python"], 500);
+            }
+            ftruncate($lock, 0); rewind($lock); fwrite($lock, $id); fflush($lock);
+            flock($lock, LOCK_UN); fclose($lock);
+            dashboardJson(["id" => $id], 202);
+        }
+    } catch (InvalidArgumentException $error) {
+        dashboardJson(["error" => $error->getMessage()], 404);
+    } catch (JsonException $error) {
+        dashboardJson(["error" => "Requête JSON invalide"], 400);
+    } catch (Throwable $error) {
+        dashboardJson(["error" => $error->getMessage()], 500);
+    }
+    dashboardJson(["error" => "Route API inconnue"], 404);
+}
+
+if (isset($_GET["api"])) dashboardApi();
+if (empty($_SESSION["dashboard_csrf"])) $_SESSION["dashboard_csrf"] = bin2hex(random_bytes(32));
 ?>
 
 <!DOCTYPE html>
@@ -254,6 +451,107 @@ if (($_SESSION["logged_in"] ?? false) !== true) {
                 font-size:14px;
                 font-weight:700
             }
+            /* Palette et composants alignés sur les autres pages PHP. */
+            :root {
+                font-family:system-ui,sans-serif;
+                color:#172554;
+                background:linear-gradient(135deg,#dbeafe,#ede9fe);
+                font-synthesis:none
+            }
+            body {
+                min-height:100vh;
+                background:linear-gradient(135deg,#dbeafe,#ede9fe);
+                color:#172554
+            }
+            button {
+                background:#4f46e5;
+                border-radius:12px;
+                box-shadow:0 8px 18px rgba(79,70,229,.2);
+                transition:transform .2s,box-shadow .2s
+            }
+            button:hover:not(:disabled) {
+                transform:translateY(-2px);
+                box-shadow:0 12px 24px rgba(79,70,229,.28)
+            }
+            button:focus-visible,a:focus-visible,select:focus-visible {
+                outline:3px solid #a5b4fc;
+                outline-offset:3px
+            }
+            .sidebar {
+                background:rgba(255,255,255,.72);
+                color:#172554;
+                border-right:1px solid rgba(255,255,255,.8);
+                box-shadow:0 12px 36px rgba(49,46,129,.08)
+            }
+            .brand {color:#3730a3}
+            .subbrand,.session small {color:#64748b}
+            .session {
+                color:#334155;
+                background:rgba(248,250,252,.86);
+                border:1px solid #e2e8f0;
+                border-radius:12px
+            }
+            .session:hover,.session.selected {
+                color:#3730a3;
+                background:#eef2ff;
+                border-color:#a5b4fc
+            }
+            .nav-link {
+                display:block;
+                padding:10px 12px;
+                border-radius:12px;
+                color:#4f46e5;
+                font-weight:650;
+                text-decoration:none
+            }
+            .nav-link:hover {background:#eef2ff}
+            .top h1 {color:#172554}
+            .muted,.empty {color:#64748b}
+            .check,.summary-line,.move p {color:#475569}
+            .card,.panel {
+                border:1px solid rgba(255,255,255,.9);
+                border-radius:18px;
+                box-shadow:0 12px 36px rgba(49,46,129,.09)
+            }
+            .card .label {color:#64748b}
+            .panel h2,.move h3 {color:#1e1b4b}
+            .round-button {
+                color:#3730a3;
+                background:#eef2ff;
+                border:1px solid #c7d2fe;
+                box-shadow:none
+            }
+            .round-button:hover:not(:disabled),.round-button.active {
+                color:#fff;
+                background:#4f46e5
+            }
+            .toolbar select {
+                border-color:#cbd5e1;
+                border-radius:12px;
+                color:#172554
+            }
+            .move {
+                border-color:#e2e8f0;
+                border-radius:14px;
+                background:#fff
+            }
+            .move img,.timeline {
+                border-color:#e2e8f0;
+                background:#f8fafc
+            }
+            .status {
+                background:#1e1b4b;
+                border-radius:12px
+            }
+            .pill {background:#eef2ff;color:#3730a3}
+            .pill.ok {background:#dcfce7;color:#166534}
+            .pill.no {background:#fee2e2;color:#991b1b}
+            #refresh {
+                background:#fff!important;
+                color:#4f46e5!important;
+                border:1px solid #c7d2fe;
+                box-shadow:none
+            }
             @media(max-width:850px) {
                 .layout {
                     grid-template-columns:1fr
@@ -292,6 +590,10 @@ if (($_SESSION["logged_in"] ?? false) !== true) {
                 <div class="subbrand">
                     Sessions d'analyse
                 </div>
+                <nav class="session-list" aria-label="Navigation principale" style="margin-bottom:20px">
+                    <a class="nav-link" href="/user">Menu principal</a>
+                    <a class="nav-link" href="/logout">Déconnexion</a>
+                </nav>
                 <div class="session-list" id="sessions">
                 </div>
             </aside>
@@ -313,7 +615,7 @@ if (($_SESSION["logged_in"] ?? false) !== true) {
                         <button disabled="" id="analyze">
                             Lancer l'analyse
                         </button>
-                        <button id="refresh" style="background:#e5eee8;color:#254437">
+                        <button id="refresh">
                             Actualiser
                         </button>
                     </div>
@@ -390,6 +692,8 @@ if (($_SESSION["logged_in"] ?? false) !== true) {
         </div>
         <script>
         const $ = id => document.getElementById(id);
+        const csrfToken = <?= json_encode($_SESSION["dashboard_csrf"], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const endpoint = (api, params = {}) => `/dashboard?${new URLSearchParams({ api, ...params })}`;
         let selected = null;
         let sessionData = null;
         let segments = [];
@@ -427,7 +731,7 @@ if (($_SESSION["logged_in"] ?? false) !== true) {
         }
 
         async function loadSessions() {
-            const data = await api('/api/sessions');
+            const data = await api(endpoint('sessions'));
 
             $('sessions').innerHTML = data.sessions.map(s => `
                 <button class="session ${selected === s.name ? 'selected' : ''}" data-name="${esc(s.name)}">
@@ -456,7 +760,7 @@ if (($_SESSION["logged_in"] ?? false) !== true) {
             $('analyze').disabled = false;
 
             try {
-                sessionData = await api('/api/session/' + encodeURIComponent(name));
+                sessionData = await api(endpoint('session', { name }));
                 segments = sessionData.segments || [];
 
                 $('subtitle').textContent = `${sessionData.motion_count} frames de mouvement · ${sessionData.pose_count} frames de pose`;
@@ -559,7 +863,7 @@ if (($_SESSION["logged_in"] ?? false) !== true) {
                 : '<span class="muted">Aucune statistique de mouvement disponible.</span>';
 
             const timeline = $('timeline');
-            const timelineUrl = `/media?session=${encodeURIComponent(selected)}&file=timeline.png`;
+            const timelineUrl = endpoint('media', { session: selected, file: 'timeline.png' });
 
             if (sessionData.has_timeline) {
                 timeline.src = timelineUrl;
@@ -642,8 +946,8 @@ if (($_SESSION["logged_in"] ?? false) !== true) {
                             'BRAS_DROIT_LEVE': 6,
                             'DEUX_BRAS_LEVES': 7
                         }[state.posture]);
-                    const image = `/media?session=${encodeURIComponent(selected)}&file=segment_${String(s.segment_id).padStart(2, '0')}_skeleton.png`;
-                    const gif = `/media?session=${encodeURIComponent(selected)}&file=segment_${String(s.segment_id).padStart(2, '0')}_replay.gif`;
+                    const image = endpoint('media', { session: selected, file: `segment_${String(s.segment_id).padStart(2, '0')}_skeleton.png` });
+                    const gif = endpoint('media', { session: selected, file: `segment_${String(s.segment_id).padStart(2, '0')}_replay.gif` });
                     const gameEvent = s.game_event
                         ? `Jeu : ${s.game_event} · détecté ${moveNames[s.game_detected_move] || s.game_detected_move} · attendu ${moveNames[s.game_expected_move] || s.game_expected_move}`
                         : '';
@@ -679,9 +983,9 @@ if (($_SESSION["logged_in"] ?? false) !== true) {
             $('job-output').textContent = '';
 
             try {
-                const job = await api('/api/analyze', {
+                const job = await api(endpoint('analyze'), {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
                     body: JSON.stringify({
                         session: selected,
                         gif: $('gif').checked
@@ -697,7 +1001,7 @@ if (($_SESSION["logged_in"] ?? false) !== true) {
 
         async function pollJob(id) {
             try {
-                const j = await api('/api/jobs/' + id);
+                const j = await api(endpoint('job', { id }));
 
                 $('job-status').textContent = j.status === 'running'
                     ? 'Analyse en cours…'

@@ -32,23 +32,15 @@ class MemoMoveRecorder(Node):
         self.game_stats_topic = "/game/stats"
         self.recording_enabled = False
 
-        # Création d'un dossier horodaté par session de jeu
-        session_name = datetime.now().strftime("session_%Y%m%d_%H%M%S")
-        self.output_dir = os.path.join("memomove_logs", session_name)
-        os.makedirs(self.output_dir, exist_ok=True)
-
         self.start_monotonic = time.monotonic()
         self.files = {}
         self.active_subs = {}
         self.msg_counts = {topic: 0 for topic in self.target_topics}
-
-        for topic, filename in self.target_topics.items():
-            filepath = os.path.join(self.output_dir, filename)
-            # buffering=1 : écriture ligne par ligne immédiate sur le disque
-            self.files[topic] = open(filepath, "w", encoding="utf-8", buffering=1)
-
-        self.get_logger().info(f"Enregistrement prêt dans : {self.output_dir}")
-        self.get_logger().info("En attente de détection des topics...")
+        self.output_dir = None
+        self.session_active = False
+        self.logs_root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "memomove_logs")
+        os.makedirs(self.logs_root, exist_ok=True)
+        self.get_logger().info(f"En attente d'une partie ; dossiers : {self.logs_root}")
 
         # Découverte dynamique des topics de données et de contrôle.
         self.discovery_timer = self.create_timer(1.0, self._discover_and_subscribe)
@@ -101,8 +93,14 @@ class MemoMoveRecorder(Node):
 
     def _game_stats_callback(self, msg):
         """N'active la capture que pendant la réponse du joueur."""
+        terminal_events = {"game_over", "game_finished"}
+        if msg.event == "game_started":
+            self._start_session()
+        elif not self.session_active and msg.game_running:
+            # Tolère un démarrage manqué pendant la découverte des topics.
+            self._start_session()
+
         was_recording = self.recording_enabled
-        terminal_events = {"round_result", "input_timeout", "game_over", "game_finished"}
         self.recording_enabled = (
             msg.game_running
             and msg.game_state == msg.STATE_INPUT_WAIT
@@ -118,15 +116,44 @@ class MemoMoveRecorder(Node):
 
         # Le résultat de manche appartient à la réponse qui vient de se terminer.
         # On le conserve pour que le processeur puisse mesurer la réussite réelle.
-        if self.recording_enabled or msg.event == "round_result":
+        if self.session_active and (
+            self.recording_enabled
+            or msg.event in {"game_started", "round_result", *terminal_events}
+        ):
             self._record_callback(
                 self.game_stats_topic,
                 msg,
-                force=msg.event == "round_result",
+                force=msg.event in {"game_started", "round_result", *terminal_events},
             )
+        if msg.event in terminal_events:
+            self._finish_session()
+
+    def _start_session(self):
+        if self.session_active:
+            self._finish_session()
+        session_name = datetime.now().strftime("partie_%Y%m%d_%H%M%S_%f")
+        self.output_dir = os.path.join(self.logs_root, session_name)
+        os.makedirs(self.output_dir, exist_ok=True)
+        self.start_monotonic = time.monotonic()
+        self.msg_counts = {topic: 0 for topic in self.target_topics}
+        self.files = {
+            topic: open(os.path.join(self.output_dir, filename), "w", encoding="utf-8", buffering=1)
+            for topic, filename in self.target_topics.items()
+        }
+        self.session_active = True
+        self.get_logger().info(f"Nouvelle partie : {self.output_dir}")
+
+    def _finish_session(self):
+        if not self.session_active:
+            return
+        self.close_files()
+        self.files = {}
+        self.session_active = False
+        self.recording_enabled = False
+        self.get_logger().info(f"Partie enregistrée : {self.output_dir}")
 
     def _record_callback(self, topic: str, msg, force: bool = False):
-        if not self.recording_enabled and not force:
+        if not self.session_active or (not self.recording_enabled and not force):
             return
 
         now_unix = time.time()

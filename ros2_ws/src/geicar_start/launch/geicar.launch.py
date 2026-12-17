@@ -1,7 +1,9 @@
 from launch import LaunchDescription
+from launch.actions import ExecuteProcess
 from launch_ros.actions import Node
 import os
-from ament_index_python.packages import get_package_share_directory
+import sys
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
 
 def generate_launch_description():
     ld = LaunchDescription()
@@ -82,6 +84,15 @@ def generate_launch_description():
 
     )
 
+    # Le recorder reste actif entre les parties et crée un dossier par partie.
+    recorder_script = os.path.join(
+        get_package_prefix("geicar_start"), "lib", "geicar_start", "memomove_recorder.py"
+    )
+    memomove_recorder = ExecuteProcess(
+        cmd=[sys.executable, recorder_script],
+        output="screen",
+    )
+
 
     ld.add_action(joystick_node)
     ld.add_action(joystick_to_cmd_node)
@@ -94,5 +105,6 @@ def generate_launch_description():
     ld.add_action(autonomous_driving_node)
     ld.add_action(system_check_node)
     ld.add_action(game_manager_node)
+    ld.add_action(memomove_recorder)
 
     return ld
